@@ -22,7 +22,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
           cache: true
-          cache-dependency-path: '**/packages.lock.json' # Or '**/*.csproj' if you don't use lock files
+          cache-dependency-path: '**/*.csproj'
 
       - name: Restore dependencies
         run: dotnet restore DAIRemote.tests

@@ -1,4 +1,5 @@
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     alias(libs.plugins.android.application)
@@ -43,7 +44,6 @@ android {
 }
 
 dependencies {
-
     implementation(libs.appcompat)
     implementation(libs.lifecycle.process)
     implementation(libs.material)
@@ -53,67 +53,33 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.jmdns)
     implementation(libs.swiperefreshlayout)
-    testImplementation(libs.junit)
-    testImplementation(libs.junit.jupiter)
-    androidTestImplementation(libs.ext.junit)
-    androidTestImplementation(libs.espresso.core)
-    testImplementation(libs.mockito.core)
     implementation(libs.navigation.fragment.ktx)
     implementation(libs.navigation.ui.ktx)
     implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.lifecycle.livedata.ktx)
-    implementation(libs.material)
 
-    implementation(libs.jmdns)
+    testImplementation(libs.junit)
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.mockito.core)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    testRuntimeOnly(libs.junit.vintage.engine)
+
+    androidTestImplementation(libs.ext.junit)
+    androidTestImplementation(libs.espresso.core)
 }
 
-// Test Logging
-tasks.withType<Test> {
+// Built-in Test Logging (Configuration Cache safe)
+tasks.withType<Test>().configureEach {
     testLogging {
+        events(
+            TestLogEvent.PASSED,
+            TestLogEvent.SKIPPED,
+            TestLogEvent.FAILED
+        )
         exceptionFormat = TestExceptionFormat.FULL
-        events("started", "skipped", "passed", "failed")
+        showExceptions = true
+        showCauses = true
+        showStackTraces = true
         showStandardStreams = true
     }
-
-    var totalTests = 0
-    var passedTests = 0
-    var failedTests = 0
-    var skippedTests = 0
-
-    // Track test statuses
-    addTestListener(object : TestListener {
-        override fun beforeTest(testDescriptor: TestDescriptor) {
-            // Do nothing
-        }
-
-        override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {
-            totalTests++
-            when (result.resultType) {
-                TestResult.ResultType.SUCCESS -> passedTests++
-                TestResult.ResultType.FAILURE -> failedTests++
-                TestResult.ResultType.SKIPPED -> skippedTests++
-            }
-        }
-
-        override fun beforeSuite(suite: TestDescriptor) {
-            // Do nothing
-        }
-
-        override fun afterSuite(suite: TestDescriptor, result: TestResult) {
-            if (suite.parent == null) {
-                println(
-                    """
-                    -------------
-                    Test Summary:
-                    -------------
-                    Total: $totalTests
-                    Passed: $passedTests
-                    Failed: $failedTests
-                    Skipped: $skippedTests
-                    -------------
-                    """.trimIndent()
-                )
-            }
-        }
-    })
 }
