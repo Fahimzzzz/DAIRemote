@@ -76,7 +76,7 @@ public class UDPServerHost : IDisposable
             byte[] handshakeData = udpServer.Receive(ref remoteEP);
 
             // Check if device is blocked
-            if (deviceHistoryManager.IsDeviceBlocked(remoteEP.Address.ToString()))
+            if (IsDeviceBlocked(remoteEP.Address.ToString()))
             {
                 return false;
             }
@@ -95,6 +95,23 @@ public class UDPServerHost : IDisposable
         }
     }
 
+    private bool IsDeviceBlocked(string ipAddress)
+    {
+        return deviceHistoryManager.IsDeviceBlocked(ipAddress);
+    }
+
+    private bool IsDeviceApproved(string ipAddress)
+    {
+        return deviceHistoryManager.SearchDeviceHistory(ipAddress);
+    }
+
+    private void ClientConnected(string ipAddress)
+    {
+        clientAddress = ipAddress;
+        isClientConnected = true;
+        advertiser.StopAdvertising();
+    }
+
     public bool AwaitApproval(string deviceName)
     {
         SendUdpMessage("Wait");
@@ -102,7 +119,7 @@ public class UDPServerHost : IDisposable
         string port = remoteEP.Port.ToString();
 
         // Check if device is blocked
-        if (deviceHistoryManager.IsDeviceBlocked(ip))
+        if (IsDeviceBlocked(ip))
         {
             string denialMessage = "Denied";
             byte[] denialBytes = Encoding.ASCII.GetBytes(denialMessage);
@@ -111,14 +128,12 @@ public class UDPServerHost : IDisposable
         }
 
         // Check if device is already approved
-        if (deviceHistoryManager.SearchDeviceHistory(ip))
+        if (IsDeviceApproved(ip))
         {
             string approvalMessage = "Approved";
             byte[] approvalBytes = Encoding.ASCII.GetBytes(approvalMessage);
             udpServer.Send(approvalBytes, approvalBytes.Length, remoteEP);
-            clientAddress = ip;
-
-            advertiser.StopAdvertising();
+            ClientConnected(ip);
 
             return true;
         }
@@ -132,9 +147,7 @@ public class UDPServerHost : IDisposable
                 string approvalMessage = "Approved";
                 byte[] approvalBytes = Encoding.ASCII.GetBytes(approvalMessage);
                 udpServer.Send(approvalBytes, approvalBytes.Length, remoteEP);
-                clientAddress = ip;
-
-                advertiser.StopAdvertising();
+                ClientConnected(ip);
 
                 return true;
             }
@@ -172,7 +185,6 @@ public class UDPServerHost : IDisposable
                     // regarding volume
                     await Task.Run(() => this.audioManager = AudioManager.AudioDeviceManager.GetInstance());
 
-                    isClientConnected = true;
                     break;
                 }
             }
@@ -273,6 +285,10 @@ public class UDPServerHost : IDisposable
                     RetrieveCommand(receivedData);
                 }
             }
+        }
+        else if (receivedData.Equals("DroidHeartBeat", StringComparison.OrdinalIgnoreCase))
+        {
+            SendUdpMessage("ReconnectRequired");
         }
         return false;
     }

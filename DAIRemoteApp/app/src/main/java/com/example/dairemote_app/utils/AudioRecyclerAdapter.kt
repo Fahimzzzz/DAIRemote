@@ -10,7 +10,7 @@ import com.example.dairemote_app.R
 
 class AudioRecyclerAdapter(
     private var audioDevices: List<String>,
-    private val connectionManager: ConnectionManager
+    private val connectionManager: ConnectionManager?
 ) :
     RecyclerView.Adapter<AudioRecyclerAdapter.OptionViewHolder>() {
     private var selectedPosition = -1
@@ -62,7 +62,7 @@ class AudioRecyclerAdapter(
             }
 
             holder.button.setOnClickListener {
-                connectionManager.sendHostMessage(
+                connectionManager?.sendHostMessage(
                     "AudioConnect " + holder.button.text.toString(),
                     ConnectionManager.getInetAddress()
                 )
