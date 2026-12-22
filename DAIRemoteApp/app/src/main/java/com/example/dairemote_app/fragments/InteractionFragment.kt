@@ -34,6 +34,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -103,6 +106,18 @@ class InteractionFragment : Fragment() {
     private val mouseSensitivity = 1f
     private var initialPointerCount = 0
 
+    private val appLifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) {
+            // Fires ONLY when the entire app goes to the background
+            //Log.d("InteractionFrag", "App in background")
+
+            viewModel.updateConnectionState(false)
+            viewModel.connectionManager?.shutdown()
+
+            stopTimestamp = System.currentTimeMillis()
+        }
+    }
+
     private fun connectionLossHandler(message: String?) {
         cleanUp()
 
@@ -167,6 +182,8 @@ class InteractionFragment : Fragment() {
         displayRecyclerViewOptions.setAdapter(displayProfilesRecyclerAdapter)
         sharedPrefsHelper = SharedPrefsHelper(requireContext())
 
+        ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
+
         /*        val tutorial = TutorialMediator.GetInstance(AlertDialog.Builder(requireContext()))
                 if (tutorial != null) {
                     if (tutorial.tutorialOn) {
@@ -198,10 +215,11 @@ class InteractionFragment : Fragment() {
     }
 
     private fun setupConnectionMonitoring(delay: Int) {
-        connectionMonitor = viewModel.connectionManager?.let { ConnectionMonitor.getInstance(it, viewModel) }
+        connectionMonitor =
+            viewModel.connectionManager?.let { ConnectionMonitor.getInstance(it, viewModel) }
         connectionMonitor?.setHeartbeatTimeout(sharedPrefsHelper.getHeartbeatTimeout())
         connectionMonitor?.setHeartbeatInterval(sharedPrefsHelper.getHeartbeatInterval())
-        connectionMonitor?.setHeartmeatMaxMissed(sharedPrefsHelper.getMaxMissedHeartbeats())
+        connectionMonitor?.setHeartbeatMaxMissed(sharedPrefsHelper.getMaxMissedHeartbeats())
         connectionMonitor?.startHeartbeat(delay)
     }
 
@@ -800,10 +818,7 @@ class InteractionFragment : Fragment() {
         viewModel.audioState.removeObservers(viewLifecycleOwner)
         viewModel.displayProfiles.removeObservers(viewLifecycleOwner)
         viewModel.connectionState.removeObservers(viewLifecycleOwner)
-        viewModel.updateConnectionState(false)
-        viewModel.connectionManager?.setConnectionEstablished(false)
 
-        connectionMonitor?.shutDownHeartbeat()
         handler.removeCallbacksAndMessages(null)
         _binding = null
     }
@@ -812,6 +827,8 @@ class InteractionFragment : Fragment() {
         cleanUp()
 
         super.onDestroyView()
+
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(appLifecycleObserver)
     }
 
     private fun clearEditText() {
@@ -920,8 +937,10 @@ class InteractionFragment : Fragment() {
 
     override fun onStart() {
         super.onStart()
-        val timeInBackground = if (stopTimestamp > 0) System.currentTimeMillis() - stopTimestamp else 0
-        val timeoutThresholdMs = 20_000L // 20 seconds threshold (desktop host timeout is 30 seconds)
+        val timeInBackground =
+            if (stopTimestamp > 0) System.currentTimeMillis() - stopTimestamp else 0
+        val timeoutThresholdMs =
+            20_000L // 20 seconds threshold (desktop host timeout is 30 seconds)
 
         if (stopTimestamp > 0 && timeInBackground > timeoutThresholdMs) {
             // App was backgrounded for extended period, connection may have timed out on host.
@@ -943,8 +962,6 @@ class InteractionFragment : Fragment() {
 
     override fun onStop() {
         super.onStop()
-        stopTimestamp = System.currentTimeMillis()
-        connectionMonitor?.shutDownHeartbeat()
     }
 
     private fun hideAudioControlPanel() {

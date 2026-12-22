@@ -28,14 +28,19 @@ internal class KeyboardToolbarTest {
 
     @Mock
     private lateinit var mockMoreOpts: View
+
     @Mock
     private lateinit var mockWinKey: View
+
     @Mock
     private lateinit var mockCtrlKey: View
+
     @Mock
     private lateinit var mockAltKey: View
+
     @Mock
     private lateinit var mockShiftKey: View
+
     @Mock
     private lateinit var mockFnKey: View
 

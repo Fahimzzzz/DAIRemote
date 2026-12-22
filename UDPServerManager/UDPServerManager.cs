@@ -249,10 +249,12 @@ public class UDPServerHost : IDisposable
 
     private bool HandleReceivedData(string receivedData)
     {
+        // Response to handshake messages
         if (receivedData.StartsWith("Hello, I'm"))
         {
             SendUdpMessage("Hello, I'm " + Environment.MachineName);
         }
+        // Response to handshake messages from servers page
         else if (receivedData.StartsWith("Hello, DAI"))
         {
             SendUdpMessage("Hello, I'm " + Environment.MachineName);

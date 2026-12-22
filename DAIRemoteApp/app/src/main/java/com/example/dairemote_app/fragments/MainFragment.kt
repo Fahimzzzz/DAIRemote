@@ -51,7 +51,7 @@ class MainFragment : Fragment() {
 
         sharedPrefsHelper = SharedPrefsHelper(requireContext())
 
-        if(sharedPrefsHelper.getAutoConnectionSetting()) {
+        if (sharedPrefsHelper.getAutoConnectionSetting()) {
             // Check for saved host and attempt automatic connection
             val savedHost = sharedPrefsHelper.getLastConnectedHost()
             if (savedHost != null && viewModel.connectionState.value != true) {
@@ -104,7 +104,7 @@ class MainFragment : Fragment() {
             // Start discovery with 5 second timeout
             mdns?.startDiscovery(timeoutMillis = 5000L) { discoveredHosts ->
                 binding.connectionLoading.visibility = View.GONE
-                if(discoveredHosts.isEmpty()) {
+                if (discoveredHosts.isEmpty()) {
                     notifyUser("No hosts found")
                 } else {
                     handleHostSearchResult(discoveredHosts)

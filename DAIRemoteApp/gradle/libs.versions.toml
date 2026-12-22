@@ -16,6 +16,7 @@ kotlin = "2.2.10"
 coreKtx = "1.16.0"
 jmdns = "3.6.1"
 swiperefreshlayout = "1.1.0"
+lifecycleProcess = "2.11.1"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -36,6 +37,7 @@ kotlin-stdlib = { group = "org.jetbrains.kotlin", name = "kotlin-stdlib", versio
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 jmdns = { group = "org.jmdns", name = "jmdns", version.ref = "jmdns" }
 swiperefreshlayout = { group = "androidx.swiperefreshlayout", name = "swiperefreshlayout", version.ref = "swiperefreshlayout" }
+lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycleProcess" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

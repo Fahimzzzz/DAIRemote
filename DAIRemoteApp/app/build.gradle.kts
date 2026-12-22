@@ -45,6 +45,7 @@ android {
 dependencies {
 
     implementation(libs.appcompat)
+    implementation(libs.lifecycle.process)
     implementation(libs.material)
     implementation(libs.activity)
     implementation(libs.constraintlayout)
@@ -57,13 +58,13 @@ dependencies {
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
     testImplementation(libs.mockito.core)
-    implementation (libs.navigation.fragment.ktx)
-    implementation (libs.navigation.ui.ktx)
-    implementation (libs.lifecycle.viewmodel.ktx)
-    implementation (libs.lifecycle.livedata.ktx)
-    implementation (libs.material)
+    implementation(libs.navigation.fragment.ktx)
+    implementation(libs.navigation.ui.ktx)
+    implementation(libs.lifecycle.viewmodel.ktx)
+    implementation(libs.lifecycle.livedata.ktx)
+    implementation(libs.material)
 
-    implementation (libs.jmdns)
+    implementation(libs.jmdns)
 }
 
 // Test Logging

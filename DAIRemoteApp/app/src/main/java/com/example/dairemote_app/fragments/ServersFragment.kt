@@ -140,7 +140,7 @@ class ServersFragment : Fragment() {
                     availableHosts.clear()
                     availableHosts.addAll(result.hosts)
 
-                    if(availableHosts.isEmpty()) {
+                    if (availableHosts.isEmpty()) {
                         scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
                         mdns = MdnsHostDiscovery(requireContext())
                         scope!!.launch {
@@ -181,7 +181,7 @@ class ServersFragment : Fragment() {
                     // Back on main thread to update UI
                     scope.launch {
                         withContext(Dispatchers.Main) {
-                            if(discoveredHosts.isEmpty()) {
+                            if (discoveredHosts.isEmpty()) {
                                 notifyUser("No hosts found")
                                 binding.swipeRefreshLayout.isRefreshing = false
                             } else {

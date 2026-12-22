@@ -270,6 +270,7 @@ class ConnectionManager(serverAddress: String, viewModel: ConnectionViewModel?) 
     // Shutdown the connection
     fun shutdown() {
         ConnectionMonitor.getInstance(this, connectionViewModel)?.shutDownHeartbeat()
+        connectionViewModel.updateConnectionState(false)
         sendHostMessage("Shutdown requested")
         try {
             Thread.sleep(75)
