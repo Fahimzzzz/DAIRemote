@@ -960,10 +960,6 @@ class InteractionFragment : Fragment() {
         }
     }
 
-    override fun onStop() {
-        super.onStop()
-    }
-
     private fun hideAudioControlPanel() {
         audioControlPanel.visibility = View.GONE
         audioRecyclerViewOptions.visibility = View.GONE

@@ -43,6 +43,8 @@ android {
     }
 }
 
+val mockitoAgent = configurations.create("mockitoAgent")
+
 dependencies {
     implementation(libs.appcompat)
     implementation(libs.lifecycle.process)
@@ -61,15 +63,27 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.mockito.core)
+    testImplementation("org.mockito:mockito-junit-jupiter:5.18.0")
     testRuntimeOnly(libs.junit.platform.launcher)
     testRuntimeOnly(libs.junit.vintage.engine)
+    mockitoAgent(libs.mockito.core) { isTransitive = false }
 
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
 }
 
-// Built-in Test Logging (Configuration Cache safe)
+class MockitoAgentArgumentProvider(
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    val agentJar: FileCollection
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> =
+        listOf("-javaagent:${agentJar.singleFile.absolutePath}")
+}
+
+// Built-in Test Logging & Mockito Agent (Configuration Cache safe)
 tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(MockitoAgentArgumentProvider(mockitoAgent))
     testLogging {
         events(
             TestLogEvent.PASSED,

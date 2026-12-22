@@ -263,13 +263,14 @@ class ConnectionManager(serverAddress: String, viewModel: ConnectionViewModel?) 
         stopExecServices(executorService)
         setConnectionEstablished(false)
         setServerResponse(null)
+        setHostName(null)
         (null as String?)?.let { setServerAddress(it) }
         (null as InetAddress?)?.let { setServerAddress(it) }
     }
 
     // Shutdown the connection
     fun shutdown() {
-        ConnectionMonitor.getInstance(this, connectionViewModel)?.shutDownHeartbeat()
+        ConnectionMonitor.getInstance(this, connectionViewModel).shutDownHeartbeat()
         connectionViewModel.updateConnectionState(false)
         sendHostMessage("Shutdown requested")
         try {
