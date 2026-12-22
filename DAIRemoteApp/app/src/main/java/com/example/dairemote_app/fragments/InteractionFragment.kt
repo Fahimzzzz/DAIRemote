@@ -121,8 +121,28 @@ class InteractionFragment : Fragment() {
     private fun connectionLossHandler(message: String?) {
         cleanUp()
 
-        Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
-        findNavController().navigate(R.id.action_to_main)
+        //Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+        //findNavController().navigate(R.id.action_to_main)
+
+        if (!isAdded) return
+        message?.let { Toast.makeText(requireContext(), it, Toast.LENGTH_SHORT).show() }
+
+        val navController = findNavController()
+        val currentDestId = navController.currentDestination?.id
+
+        if (currentDestId == R.id.mainFragment) {
+            // Already on MainFragment; optionally pop anything on top of it
+            navController.popBackStack(R.id.mainFragment, inclusive = false)
+            return
+        }
+
+        // Prefer navigating by destination ID or checking the action exists on the current destination
+        val action = navController.currentDestination?.getAction(R.id.action_to_main)
+        if (action != null) {
+            navController.navigate(R.id.action_to_main)
+        } else {
+            navController.popBackStack(R.id.mainFragment, inclusive = false)
+        }
     }
 
     fun messageHost(message: String) {

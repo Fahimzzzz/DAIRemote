@@ -113,7 +113,7 @@ public class TrayIconManager
         });
     }
 
-    private void OnAudioDevicesChanged(List<string> devices)
+    private void OnAudioDevicesChanged(IReadOnlyList<string> devices)
     {
         _ = form.BeginInvoke((System.Windows.Forms.MethodInvoker)delegate
         {
@@ -193,7 +193,7 @@ public class TrayIconManager
         _ = setHotkeysMenuItem.DropDownItems.Add(audioCyclingHotkey);
 
         // Add audio devices to hotkey submenu
-        List<string> audioDevices = audioManager.ActiveDeviceNames;
+        IReadOnlyList<string> audioDevices = audioManager.ActiveDeviceNames;
         foreach (string audioDevice in audioDevices)
         {
             ToolStripMenuItem audioItem = new(audioDevice, audioIcon, (sender, e) =>
