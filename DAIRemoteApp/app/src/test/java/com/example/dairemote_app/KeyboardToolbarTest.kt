@@ -7,6 +7,9 @@ import androidx.appcompat.widget.Toolbar
 import com.example.dairemote_app.utils.KeyboardToolbar
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mock
@@ -28,14 +31,19 @@ internal class KeyboardToolbarTest {
 
     @Mock
     private lateinit var mockMoreOpts: View
+
     @Mock
     private lateinit var mockWinKey: View
+
     @Mock
     private lateinit var mockCtrlKey: View
+
     @Mock
     private lateinit var mockAltKey: View
+
     @Mock
     private lateinit var mockShiftKey: View
+
     @Mock
     private lateinit var mockFnKey: View
 
@@ -43,7 +51,7 @@ internal class KeyboardToolbarTest {
 
     @BeforeEach
     fun setUp() {
-        MockitoAnnotations.initMocks(this)
+        MockitoAnnotations.openMocks(this)
 
         // Mock button arrays
         val mockPage1Buttons = arrayOf(
@@ -79,18 +87,23 @@ internal class KeyboardToolbarTest {
         )
     }
 
+    @AfterEach
+    fun cleanup() {
+        keyboardToolbar.resetKeyboardModifiers()
+    }
+
     @Test
     fun testKeyboardToolbarInitialization() {
         Assertions.assertNotNull(
             keyboardToolbar,
             "Ensuring keyboard toolbar is not null after initialization."
         )
-        Assertions.assertEquals(
+        assertEquals(
             mockTextView,
             keyboardToolbar.getKeyboardTextView(),
             "Ensuring keyboard toolbar has access to TextView."
         )
-        Assertions.assertEquals(
+        assertEquals(
             mockToolbar,
             keyboardToolbar.getKeyboardToolbar(),
             "Ensuring keyboard toolbar has access to regular toolbar."
@@ -120,11 +133,11 @@ internal class KeyboardToolbarTest {
     fun testKeyboardToolbarModifier_AddedModifier() {
         result = keyboardToolbar.keyboardToolbarModifier(R.id.ctrlKey)
 
-        Assertions.assertTrue(
+        assertTrue(
             result,
             "Testing KeyboardToolbarModifier() to ensure it is accepting modifier keys, Ctrl Key in this case."
         )
-        Assertions.assertTrue(
+        assertTrue(
             keyboardToolbar.getKeyCombination().toString().contains("^("),
             "Testing KeyboardToolbarModifier() to ensure it is appending modifiers to keyCombination."
         )
@@ -140,14 +153,59 @@ internal class KeyboardToolbarTest {
         result = keyboardToolbar.keyboardToolbarModifier(R.id.ctrlKey)
         result = keyboardToolbar.keyboardToolbarModifier(R.id.ctrlKey)
 
-        Assertions.assertFalse(
+        assertFalse(
             result,
             "Testing KeyboardToolbarModifier() to ensure it is removing modifier keys that are already present."
         )
     }
 
-    @AfterEach
-    fun cleanup() {
+    @Test
+    fun testAllModifierKeys_ProduceExpectedPrefixes() {
+        // Alt -> "%("
+        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.altKey))
+        assertEquals("%(", keyboardToolbar.getKeyCombination().toString())
         keyboardToolbar.resetKeyboardModifiers()
+
+        // Shift -> "+("
+        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.shiftKey))
+        assertEquals("+(", keyboardToolbar.getKeyCombination().toString())
+        keyboardToolbar.resetKeyboardModifiers()
+
+        // Win -> "WIN("
+        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.winKey))
+        assertEquals("WIN(", keyboardToolbar.getKeyCombination().toString())
+        keyboardToolbar.resetKeyboardModifiers()
+    }
+
+    @Test
+    fun testMultipleModifiers_StackingAndSendLifecycle() {
+        // 1. Stack Ctrl -> Alt -> Shift in first-come, first-served order
+        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.ctrlKey))
+        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.altKey))
+        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.shiftKey))
+
+        assertEquals("^(%(+(", keyboardToolbar.getKeyCombination().toString())
+        assertEquals(3, keyboardToolbar.getParenthesesCount())
+
+        // 2. Toggling off any active modifier returns false while keeping the chord intact for sending
+        assertFalse(keyboardToolbar.keyboardToolbarModifier(R.id.altKey))
+        assertEquals("^(%(+(", keyboardToolbar.getKeyCombination().toString())
+        assertEquals(3, keyboardToolbar.getParenthesesCount())
+
+        // 3. Closing parentheses and resetting prepares the toolbar for the next input
+        keyboardToolbar.addParentheses()
+        assertEquals("^(%(+()))", keyboardToolbar.getKeyCombination().toString())
+
+        keyboardToolbar.resetKeyboardModifiers()
+        assertEquals("", keyboardToolbar.getKeyCombination().toString())
+        assertEquals(0, keyboardToolbar.getParenthesesCount())
+    }
+
+    @Test
+    fun testInvalidModifierId_DoesNotAlterState() {
+        val result = keyboardToolbar.keyboardToolbarModifier(-1)
+        assertFalse(result)
+        assertEquals(0, keyboardToolbar.getParenthesesCount())
+        assertEquals("", keyboardToolbar.getKeyCombination().toString())
     }
 }

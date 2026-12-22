@@ -3,6 +3,7 @@ using Newtonsoft.Json;
 using System.Runtime.InteropServices;
 
 namespace DAIRemote;
+
 public partial class HotkeyManager : Form
 {
     private readonly AudioManager.AudioDeviceManager audioManager = AudioManager.AudioDeviceManager.GetInstance();

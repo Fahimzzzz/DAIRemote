@@ -10,34 +10,25 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: read
 
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: 8.0.x
-    
-    - name: Restore dependencies for DAIRemote
-      run: dotnet restore /p:EnableWindowsTargeting=true
-      working-directory: DAIRemote
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Build DAIRemote project
-      run: dotnet build --no-restore /p:EnableWindowsTargeting=true
-      working-directory: DAIRemote
-    
-    - name: Restore dependencies for DAIRemote.tests
-      run: dotnet restore /p:EnableWindowsTargeting=true
-      working-directory: DAIRemote.tests
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
 
-    - name: Build DAIRemote.tests project
-      run: dotnet build --no-restore /p:EnableWindowsTargeting=true
-      working-directory: DAIRemote.tests
+      - name: Restore dependencies
+        run: dotnet restore DAIRemote.tests
 
-    - name: Test
-      run: |
-          dotnet test --no-build --verbosity normal /p:EnableWindowsTargeting=true
-      working-directory: DAIRemote.tests
+      - name: Build
+        run: dotnet build DAIRemote.tests --configuration Release --no-restore
 
-
+      - name: Test
+        run: dotnet test DAIRemote.tests --configuration Release --no-build --verbosity normal

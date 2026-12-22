@@ -54,16 +54,29 @@ class ConnectionViewModel : ViewModel() {
     }
 
     fun messageHost(message: String): Boolean {
-        var sent = true
+        val manager = connectionManager ?: return false
         viewModelScope.launch(Dispatchers.IO) {
-            if (!connectionManager?.sendHostMessage(message)!!) {
+            val sentSuccessfully = try {
+                manager.sendHostMessage(message)
+            } catch (e: Exception) {
+                false
+            }
+            if (!sentSuccessfully) {
                 withContext(Dispatchers.Main) {
                     updateConnectionState(false)
-                    sent = false
                 }
             }
         }
-        return sent
+        return true
+    }
+
+    suspend fun tryReconnect(): Boolean = withContext(Dispatchers.IO) {
+        val manager = connectionManager ?: return@withContext false
+        try {
+            manager.initializeConnection()
+        } catch (e: Exception) {
+            false
+        }
     }
 
     // Search for hosts in the background

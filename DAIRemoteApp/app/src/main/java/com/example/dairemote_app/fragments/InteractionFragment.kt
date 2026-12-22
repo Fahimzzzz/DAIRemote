@@ -34,7 +34,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -47,6 +51,9 @@ import com.example.dairemote_app.utils.DisplayProfilesRecyclerAdapter
 import com.example.dairemote_app.utils.KeyboardToolbar
 import com.example.dairemote_app.utils.SharedPrefsHelper
 import com.example.dairemote_app.viewmodels.ConnectionViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.SocketException
 
 class InteractionFragment : Fragment() {
@@ -99,6 +106,18 @@ class InteractionFragment : Fragment() {
     private val mouseSensitivity = 1f
     private var initialPointerCount = 0
 
+    private val appLifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) {
+            // Fires ONLY when the entire app goes to the background
+            //Log.d("InteractionFrag", "App in background")
+
+            viewModel.updateConnectionState(false)
+            viewModel.connectionManager?.shutdown()
+
+            stopTimestamp = System.currentTimeMillis()
+        }
+    }
+
     private fun connectionLossHandler(message: String?) {
         cleanUp()
 
@@ -148,7 +167,7 @@ class InteractionFragment : Fragment() {
         audioRecyclerViewOptions = binding.audioRecyclerview
 
         audioRecyclerViewOptions.setLayoutManager(LinearLayoutManager(requireContext()))
-        audioRecyclerAdapter = AudioRecyclerAdapter(ArrayList(), viewModel.connectionManager!!)
+        audioRecyclerAdapter = AudioRecyclerAdapter(ArrayList(), viewModel.connectionManager)
         audioRecyclerViewOptions.setAdapter(audioRecyclerAdapter)
 
         // Display Recycler
@@ -158,10 +177,12 @@ class InteractionFragment : Fragment() {
         displayProfilesRecyclerAdapter =
             DisplayProfilesRecyclerAdapter(
                 ArrayList(),
-                viewModel.connectionManager!!
+                viewModel.connectionManager
             )
         displayRecyclerViewOptions.setAdapter(displayProfilesRecyclerAdapter)
         sharedPrefsHelper = SharedPrefsHelper(requireContext())
+
+        ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
 
         /*        val tutorial = TutorialMediator.GetInstance(AlertDialog.Builder(requireContext()))
                 if (tutorial != null) {
@@ -174,6 +195,10 @@ class InteractionFragment : Fragment() {
     }
 
     private fun setupViews() {
+        if (viewModel.connectionManager == null) {
+            connectionLossHandler("Connection lost")
+            return
+        }
         setupTouchControls()
         setupKeyboard()
         setupBackPressHandler()
@@ -190,11 +215,12 @@ class InteractionFragment : Fragment() {
     }
 
     private fun setupConnectionMonitoring(delay: Int) {
-        connectionMonitor = viewModel.connectionManager?.let { ConnectionMonitor.getInstance(it, viewModel) }
+        connectionMonitor =
+            viewModel.connectionManager?.let { ConnectionMonitor.getInstance(it, viewModel) }
         connectionMonitor?.setHeartbeatTimeout(sharedPrefsHelper.getHeartbeatTimeout())
         connectionMonitor?.setHeartbeatInterval(sharedPrefsHelper.getHeartbeatInterval())
-        connectionMonitor?.setHeartmeatMaxMissed(sharedPrefsHelper.getMaxMissedHeartbeats())
-        connectionMonitor!!.startHeartbeat(delay)
+        connectionMonitor?.setHeartbeatMaxMissed(sharedPrefsHelper.getMaxMissedHeartbeats())
+        connectionMonitor?.startHeartbeat(delay)
     }
 
     private fun setupBackPressHandler() {
@@ -263,17 +289,19 @@ class InteractionFragment : Fragment() {
 
                 override fun onLongPress(e: MotionEvent) {
                     messageHost("MOUSE_LMB_HOLD")
-                    if (vibrator!!.hasVibrator()) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            vibrator!!.vibrate(
-                                VibrationEffect.createOneShot(
-                                    10,
-                                    VibrationEffect.DEFAULT_AMPLITUDE
+                    vibrator?.let { vib ->
+                        if (vib.hasVibrator()) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                vib.vibrate(
+                                    VibrationEffect.createOneShot(
+                                        10,
+                                        VibrationEffect.DEFAULT_AMPLITUDE
+                                    )
                                 )
-                            )
-                        } else {
-                            @Suppress("DEPRECATION")
-                            vibrator!!.vibrate(10)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                vib.vibrate(10)
+                            }
                         }
                     }
                 }
@@ -452,17 +480,19 @@ class InteractionFragment : Fragment() {
         binding.audioCycleButton.setOnLongClickListener {
             messageHost("AUDIO RefreshDevices")
 
-            if (vibrator!!.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator!!.vibrate(
-                        VibrationEffect.createOneShot(
-                            10,
-                            VibrationEffect.DEFAULT_AMPLITUDE
+            vibrator?.let { vib ->
+                if (vib.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vib.vibrate(
+                            VibrationEffect.createOneShot(
+                                10,
+                                VibrationEffect.DEFAULT_AMPLITUDE
+                            )
                         )
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator!!.vibrate(10)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vib.vibrate(10)
+                    }
                 }
             }
 
@@ -682,17 +712,19 @@ class InteractionFragment : Fragment() {
             if (viewModel.connectionManager?.getConnectionEstablished() == true) {
                 messageHost("RestartApplication")
 
-                if (vibrator!!.hasVibrator()) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        vibrator!!.vibrate(
-                            VibrationEffect.createOneShot(
-                                10,
-                                VibrationEffect.DEFAULT_AMPLITUDE
+                vibrator?.let { vib ->
+                    if (vib.hasVibrator()) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            vib.vibrate(
+                                VibrationEffect.createOneShot(
+                                    10,
+                                    VibrationEffect.DEFAULT_AMPLITUDE
+                                )
                             )
-                        )
-                    } else {
-                        @Suppress("DEPRECATION")
-                        vibrator!!.vibrate(10)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            vib.vibrate(10)
+                        }
                     }
                 }
             }
@@ -786,10 +818,7 @@ class InteractionFragment : Fragment() {
         viewModel.audioState.removeObservers(viewLifecycleOwner)
         viewModel.displayProfiles.removeObservers(viewLifecycleOwner)
         viewModel.connectionState.removeObservers(viewLifecycleOwner)
-        viewModel.updateConnectionState(false)
-        viewModel.connectionManager?.setConnectionEstablished(false)
 
-        connectionMonitor?.shutDownHeartbeat()
         handler.removeCallbacksAndMessages(null)
         _binding = null
     }
@@ -798,6 +827,8 @@ class InteractionFragment : Fragment() {
         cleanUp()
 
         super.onDestroyView()
+
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(appLifecycleObserver)
     }
 
     private fun clearEditText() {
@@ -902,14 +933,31 @@ class InteractionFragment : Fragment() {
         editText.setText("")
     }
 
+    private var stopTimestamp: Long = 0
+
     override fun onStart() {
         super.onStart()
-        setupConnectionMonitoring(250)
-    }
+        val timeInBackground =
+            if (stopTimestamp > 0) System.currentTimeMillis() - stopTimestamp else 0
+        val timeoutThresholdMs =
+            20_000L // 20 seconds threshold (desktop host timeout is 30 seconds)
 
-    override fun onStop() {
-        super.onStop()
-        connectionMonitor?.shutDownHeartbeat()
+        if (stopTimestamp > 0 && timeInBackground > timeoutThresholdMs) {
+            // App was backgrounded for extended period, connection may have timed out on host.
+            // Attempt a background reconnect check before starting normal heartbeat monitoring.
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                val reconnected = viewModel.tryReconnect()
+                withContext(Dispatchers.Main) {
+                    if (reconnected) {
+                        setupConnectionMonitoring(250)
+                    } else {
+                        connectionLossHandler("Connection timed out")
+                    }
+                }
+            }
+        } else {
+            setupConnectionMonitoring(250)
+        }
     }
 
     private fun hideAudioControlPanel() {

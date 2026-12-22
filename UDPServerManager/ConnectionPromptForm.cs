@@ -1,4 +1,5 @@
 ﻿namespace UDPServerManager;
+
 public partial class ConnectionPromptForm : Form
 {
     public DialogResult UserChoice { get; private set; } = DialogResult.No;

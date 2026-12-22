@@ -120,7 +120,8 @@ class SettingsFragment : Fragment() {
             }
             sharedPreferences.setMaxMissedHeartbeats(maxMissedHeartbeats)
 
-            Toast.makeText(requireContext(), "Settings saved successfully", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), "Settings saved successfully", Toast.LENGTH_SHORT)
+                .show()
 
         } catch (e: Exception) {
             showError("Failed to save settings: ${e.message}")

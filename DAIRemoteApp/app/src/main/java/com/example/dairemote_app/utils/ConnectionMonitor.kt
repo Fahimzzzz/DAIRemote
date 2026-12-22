@@ -1,182 +1,182 @@
 package com.example.dairemote_app.utils
 
-import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import com.example.dairemote_app.fragments.SettingsFragment
+import androidx.lifecycle.viewModelScope
 import com.example.dairemote_app.viewmodels.ConnectionViewModel
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private var HEARTBEAT_INTERVAL_MS = 5000L
 private var HEARTBEAT_TIMEOUT_MS: Int = 1000
 private var MAX_MISSED_HEARTBEATS = 3
 
-class ConnectionMonitor(manager: ConnectionManager, private val viewModel: ConnectionViewModel) {
-    private lateinit var connectionManager: ConnectionManager
-    private var connectionView: ConnectionViewModel
-    private lateinit var handler: Handler
-    private var serviceRunning = false
-    private lateinit var heartbeatSocket: SocketManager
-    private var missedHeartbeats = 0
-
-    init {
-        setConnectionManager(manager)
-        connectionView = viewModel
-    }
-
-    private fun setConnectionManager(manager: ConnectionManager) {
-        this.connectionManager = manager
-    }
+class ConnectionMonitor(
+    private var connectionManager: ConnectionManager,
+    private val viewModel: ConnectionViewModel
+) {
+    private var heartbeatSocket: SocketManager? = null
+    private var heartbeatJob: Job? = null
 
     fun getConnectionManager(): ConnectionManager {
         return this.connectionManager
     }
 
-    private fun setHeartbeatSocket(socket: SocketManager) {
-        this.heartbeatSocket = socket
+    fun setConnectionManager(manager: ConnectionManager) {
+        this.connectionManager = manager
     }
 
-    private fun getHeartbeatSocket(): SocketManager {
-        return this.heartbeatSocket
+    fun setHeartbeatInterval(intervalMs: Long) {
+        HEARTBEAT_INTERVAL_MS = intervalMs
     }
 
-    fun setHeartbeatInterval(long: Long) {
-        HEARTBEAT_INTERVAL_MS = long
+    fun setHeartbeatTimeout(timeoutMs: Int) {
+        HEARTBEAT_TIMEOUT_MS = timeoutMs
     }
 
-    fun setHeartbeatTimeout(int: Int) {
-        HEARTBEAT_TIMEOUT_MS = int
+    fun setHeartbeatMaxMissed(maxMissed: Int) {
+        MAX_MISSED_HEARTBEATS = maxMissed
     }
 
-    fun setHeartmeatMaxMissed(int: Int) {
-        MAX_MISSED_HEARTBEATS = int
+    private enum class HeartbeatStatus {
+        ACK,
+        RECONNECT_REQUIRED,
+        FAILED
     }
 
-    private val heartbeatService = object : Runnable {
-        override fun run() {
-            if (!serviceRunning) return
+    fun startHeartbeat(scope: CoroutineScope, delayMs: Int = 250) {
+        stopHeartbeat()
 
-            try {
-                if (sendHeartbeat()) {
-                    missedHeartbeats = 0
-                    handler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
-                } else {
-                    missedHeartbeats++
-                    if (missedHeartbeats >= MAX_MISSED_HEARTBEATS) {
-                        handleConnectionLoss()
-                    } else {
-                        handler.postDelayed(this, 250)
+        try {
+            val inetAddress = ConnectionManager.getInetAddress()
+            val port = ConnectionManager.getPort()
+            heartbeatSocket = SocketManager(inetAddress, port)
+        } catch (e: Exception) {
+            handleConnectionLoss()
+            return
+        }
+
+        heartbeatJob = scope.launch(Dispatchers.IO) {
+            if (delayMs > 0) {
+                delay(delayMs.toLong())
+            }
+
+            var missedHeartbeats = 0
+
+            while (isActive && connectionManager.getConnectionEstablished()) {
+                when (sendHeartbeat()) {
+                    HeartbeatStatus.ACK -> {
+                        //Log.d("Heartbeat", "ACK received")
+                        missedHeartbeats = 0
+                        delay(HEARTBEAT_INTERVAL_MS)
+                    }
+
+                    HeartbeatStatus.RECONNECT_REQUIRED -> {
+                        // Desktop notified session dropped; attempt immediate re-handshake
+                        //Log.d("Heartbeat", "ReconnectRequired received")
+                        val reconnected = viewModel.tryReconnect()
+                        if (reconnected) {
+                            missedHeartbeats = 0
+                            delay(HEARTBEAT_INTERVAL_MS)
+                        } else {
+                            withContext(Dispatchers.Main) {
+                                handleConnectionLoss()
+                            }
+                            break
+                        }
+                    }
+
+                    HeartbeatStatus.FAILED -> {
+                        missedHeartbeats++
+                        //Log.d("Heartbeat", "Heartbeat failed")
+                        if (missedHeartbeats >= MAX_MISSED_HEARTBEATS) {
+                            withContext(Dispatchers.Main) {
+                                handleConnectionLoss()
+                            }
+                            break
+                        }
+                        delay(250L)
                     }
                 }
-            } catch (e: Exception) {
-                handleConnectionLoss()
             }
+        }
+    }
+
+    fun startHeartbeat(delay: Int) {
+        startHeartbeat(viewModel.viewModelScope, delay)
+    }
+
+    private suspend fun sendHeartbeat(): HeartbeatStatus = withContext(Dispatchers.IO) {
+        try {
+            val socket = heartbeatSocket ?: return@withContext HeartbeatStatus.FAILED
+            socket.sendData("DroidHeartBeat")
+            val response = socket.waitForResponse(HEARTBEAT_TIMEOUT_MS)
+            heartbeatResponse = response
+
+            when {
+                response.equals("HeartBeat Ack", ignoreCase = true) -> HeartbeatStatus.ACK
+                response.equals(
+                    "ReconnectRequired",
+                    ignoreCase = true
+                ) -> HeartbeatStatus.RECONNECT_REQUIRED
+
+                else -> HeartbeatStatus.FAILED
+            }
+        } catch (e: Exception) {
+            HeartbeatStatus.FAILED
         }
     }
 
     private fun handleConnectionLoss() {
         viewModel.updateConnectionState(false)
         shutDownHeartbeat()
-        getConnectionManager().resetConnectionManager()
-        getConnectionManager().closeUDPSocket()
+        connectionManager.resetConnectionManager()
+        connectionManager.closeUDPSocket()
     }
 
-    private fun initHeartbeat() {
-        handler = Handler(Looper.getMainLooper())
-        heartbeatExecutorService = Executors.newCachedThreadPool()
-    }
-
-    private fun setServiceRunning(serviceRunning: Boolean) {
-        this.serviceRunning = serviceRunning
-    }
-
-    private fun getServiceRunning(): Boolean {
-        return this.serviceRunning
-    }
-
-    fun startHeartbeat(delay: Int) {
-        if (!getServiceRunning()) {
-            setHeartbeatSocket(
-                SocketManager(
-                    ConnectionManager.getInetAddress(),
-                    ConnectionManager.getPort()
-                )
-            )
-            initHeartbeat()
-            handler.postDelayed(heartbeatService, delay.toLong())
-            setServiceRunning(true)
-        }
-    }
-
-    fun sendHeartbeat(): Boolean {
-        if (heartbeatExecutorService.isShutdown) {
-            return false
-        }
-
-        val future = CompletableFuture.supplyAsync(
-            {
-                try {
-                    getHeartbeatSocket().sendData("DroidHeartBeat")
-                    setHeartbeatResponse(
-                        getHeartbeatSocket().waitForResponse(
-                            HEARTBEAT_TIMEOUT_MS
-                        )
-                    )
-
-                    if (getHeartbeatResponse().equals("HeartBeat Ack", ignoreCase = true)) {
-                        return@supplyAsync true
-                    }
-                } catch (ignored: Exception) {
-                }
-                false
-            }, heartbeatExecutorService
-        )
-
-        try {
-            val result = future.get()
-            if (result) {
-                return true
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        try {
-            Thread.sleep(125)
-        } catch (e: InterruptedException) {
-            e.printStackTrace()
-        }
-
-        return false
-    }
-
-    private fun stopHeartbeat() {
-        handler.removeCallbacks(heartbeatService)
-        setServiceRunning(false)
+    fun stopHeartbeat() {
+        //Log.d("Heartbeat", "Stopping")
+        heartbeatJob?.cancel()
+        heartbeatJob = null
     }
 
     fun shutDownHeartbeat() {
-        if (getServiceRunning()) {
-            stopHeartbeat()
-            if (!heartbeatExecutorService.isShutdown) {
-                heartbeatExecutorService.shutdownNow()
-            }
-            getHeartbeatSocket().closeSocket()
+        stopHeartbeat()
+        try {
+            heartbeatSocket?.closeSocket()
+        } catch (ignored: Exception) {
         }
+        heartbeatSocket = null
     }
 
     companion object {
+        @Volatile
         private var connectionMonitorInstance: ConnectionMonitor? = null
-        private lateinit var heartbeatExecutorService: ExecutorService
         private var heartbeatResponse: String? = null
 
-        fun getInstance(manager: ConnectionManager, viewModel: ConnectionViewModel): ConnectionMonitor? {
-            if (connectionMonitorInstance == null) {
-                connectionMonitorInstance = ConnectionMonitor(manager, viewModel)
+        fun getInstance(
+            manager: ConnectionManager,
+            viewModel: ConnectionViewModel
+        ): ConnectionMonitor {
+            val instance = connectionMonitorInstance
+            if (instance == null || instance.connectionManager != manager) {
+                synchronized(this) {
+                    val newInstance = ConnectionMonitor(manager, viewModel)
+                    connectionMonitorInstance = newInstance
+                    return newInstance
+                }
             }
-            return connectionMonitorInstance
+            return instance
+        }
+
+        fun resetInstance() {
+            synchronized(this) {
+                connectionMonitorInstance?.shutDownHeartbeat()
+                connectionMonitorInstance = null
+            }
         }
 
         fun setHeartbeatResponse(response: String?) {
