@@ -16,11 +16,16 @@
 	<DebugType>embedded</DebugType>
 	<SupportedOSPlatformVersion>7.0</SupportedOSPlatformVersion>
 	<ApplicationManifest>app.manifest</ApplicationManifest>
+	<ApplicationIcon>Resources\DAIRemoteLogo.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
 	<Content Remove="Resources\**\*;Properties\Resources\**\*" />
 	<None Remove="Resources\**\*;Properties\Resources\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Resources\DAIRemoteLogo.ico" />
   </ItemGroup>
 
   <ItemGroup>
