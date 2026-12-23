@@ -1,5 +1,4 @@
-﻿using Newtonsoft.Json;
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -903,123 +902,140 @@ public class DisplayConfig
 
     public static bool LoadDisplaySettings(string fileName, out DISPLAYCONFIG_PATH_INFO[] pathInfoArray, out DISPLAYCONFIG_MODE_INFO[] modeInfoArray, out MonitorAdditionalInfo[] additionalInfo)
     {
-        pathInfoArray = new DISPLAYCONFIG_PATH_INFO[0];
-        modeInfoArray = new DISPLAYCONFIG_MODE_INFO[0];
-        additionalInfo = new MonitorAdditionalInfo[0];
+        pathInfoArray = [];
+        modeInfoArray = [];
+        additionalInfo = [];
 
         try
         {
-            string json = System.IO.File.ReadAllText(fileName);
-            var displaySettings = JsonConvert.DeserializeObject<dynamic>(json);
+            using FileStream fs = File.OpenRead(fileName);
+            using JsonDocument doc = JsonDocument.Parse(fs);
+            JsonElement root = doc.RootElement;
 
-            profileAudioDevice = displaySettings.defaultAudioDevice;
+            profileAudioDevice = root.GetProperty("defaultAudioDevice").GetString();
 
             List<DISPLAYCONFIG_PATH_INFO> pathInfoList = [];
-
-            foreach (var pathInfo in displaySettings.pathInfoArray)
+            foreach (JsonElement pathInfo in root.GetProperty("pathInfoArray").EnumerateArray())
             {
+                JsonElement src = pathInfo.GetProperty("sourceInfo");
+                JsonElement srcAdapter = src.GetProperty("adapterId");
+
                 DISPLAYCONFIG_PATH_SOURCE_INFO sourceInfo = new()
                 {
                     adapterId = new LUID
                     {
-                        LowPart = (uint)pathInfo.sourceInfo.adapterId.LowPart,
-                        HighPart = (int)pathInfo.sourceInfo.adapterId.HighPart
+                        LowPart = srcAdapter.GetProperty("LowPart").GetUInt32(),
+                        HighPart = srcAdapter.GetProperty("HighPart").GetInt32()
                     },
-                    id = (uint)pathInfo.sourceInfo.id,
-                    modeInfoIdx = (uint)pathInfo.sourceInfo.modeInfoIdx,
-                    statusFlags = pathInfo.sourceInfo.statusFlags
+                    id = src.GetProperty("id").GetUInt32(),
+                    modeInfoIdx = src.GetProperty("modeInfoIdx").GetUInt32(),
+                    statusFlags = ParseEnum<DISPLAYCONFIG_SOURCE_STATUS>(src.GetProperty("statusFlags"))
                 };
+
+                JsonElement tgt = pathInfo.GetProperty("targetInfo");
+                JsonElement tgtAdapter = tgt.GetProperty("adapterId");
+                JsonElement refresh = tgt.GetProperty("refreshRate");
 
                 DISPLAYCONFIG_PATH_TARGET_INFO targetInfo = new()
                 {
                     adapterId = new LUID
                     {
-                        LowPart = (uint)pathInfo.targetInfo.adapterId.LowPart,
-                        HighPart = (int)pathInfo.targetInfo.adapterId.HighPart
+                        LowPart = tgtAdapter.GetProperty("LowPart").GetUInt32(),
+                        HighPart = tgtAdapter.GetProperty("HighPart").GetInt32()
                     },
-                    id = (uint)pathInfo.targetInfo.id,
-                    modeInfoIdx = (uint)pathInfo.targetInfo.modeInfoIdx,
-                    outputTechnology = pathInfo.targetInfo.outputTechnology,
-                    rotation = pathInfo.targetInfo.rotation,
-                    scaling = pathInfo.targetInfo.scaling,
+                    id = tgt.GetProperty("id").GetUInt32(),
+                    modeInfoIdx = tgt.GetProperty("modeInfoIdx").GetUInt32(),
+                    outputTechnology = ParseEnum<DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY>(tgt.GetProperty("outputTechnology")),
+                    rotation = ParseEnum<DISPLAYCONFIG_ROTATION>(tgt.GetProperty("rotation")),
+                    scaling = ParseEnum<DISPLAYCONFIG_SCALING>(tgt.GetProperty("scaling")),
                     refreshRate = new DISPLAYCONFIG_RATIONAL
                     {
-                        Numerator = (uint)pathInfo.targetInfo.refreshRate.numerator,
-                        Denominator = (uint)pathInfo.targetInfo.refreshRate.denominator
+                        Numerator = refresh.GetProperty("numerator").GetUInt32(),
+                        Denominator = refresh.GetProperty("denominator").GetUInt32()
                     },
-                    scanLineOrdering = pathInfo.targetInfo.scanLineOrdering,
-                    targetAvailable = (bool)pathInfo.targetInfo.targetAvailable,
-                    statusFlags = pathInfo.targetInfo.statusFlags
+                    scanLineOrdering = ParseEnum<DISPLAYCONFIG_SCANLINE_ORDERING>(tgt.GetProperty("scanLineOrdering")),
+                    targetAvailable = tgt.GetProperty("targetAvailable").GetBoolean(),
+                    statusFlags = ParseEnum<DISPLAYCONFIG_PATH_TARGET_STATUS>(tgt.GetProperty("statusFlags"))
                 };
 
                 pathInfoList.Add(new DISPLAYCONFIG_PATH_INFO
                 {
                     sourceInfo = sourceInfo,
                     targetInfo = targetInfo,
-                    flags = (uint)pathInfo.flags
+                    flags = pathInfo.GetProperty("flags").GetUInt32()
                 });
             }
             pathInfoArray = [.. pathInfoList];
 
             List<DISPLAYCONFIG_MODE_INFO> modeInfoList = [];
-            foreach (var modeInfo in displaySettings.modeInfoArray)
+            foreach (JsonElement modeInfo in root.GetProperty("modeInfoArray").EnumerateArray())
             {
-                LUID adapterId = new()
-                {
-                    LowPart = (uint)modeInfo.adapterId.LowPart,
-                    HighPart = (int)modeInfo.adapterId.HighPart
-                };
-
+                JsonElement adapter = modeInfo.GetProperty("adapterId");
                 DISPLAYCONFIG_MODE_INFO mode = new()
                 {
-                    id = (uint)modeInfo.id,
-                    adapterId = adapterId,
-                    infoType = modeInfo.infoType
+                    id = modeInfo.GetProperty("id").GetUInt32(),
+                    adapterId = new LUID
+                    {
+                        LowPart = adapter.GetProperty("LowPart").GetUInt32(),
+                        HighPart = adapter.GetProperty("HighPart").GetInt32()
+                    },
+                    infoType = ParseEnum<DISPLAYCONFIG_MODE_INFO_TYPE>(modeInfo.GetProperty("infoType"))
                 };
+
+                JsonElement modeUnion = modeInfo.GetProperty("mode");
 
                 if (mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET)
                 {
+                    JsonElement signal = modeUnion.GetProperty("targetVideoSignalInfo");
+                    JsonElement hSync = signal.GetProperty("hSyncFreq");
+                    JsonElement vSync = signal.GetProperty("vSyncFreq");
+                    JsonElement active = signal.GetProperty("activeSize");
+                    JsonElement total = signal.GetProperty("totalSize");
+
                     mode.targetMode = new DISPLAYCONFIG_TARGET_MODE
                     {
                         targetVideoSignalInfo = new DISPLAYCONFIG_VIDEO_SIGNAL_INFO
                         {
-                            pixelRate = (ulong)modeInfo.mode.targetVideoSignalInfo.pixelRate,
+                            pixelRate = signal.GetProperty("pixelRate").GetUInt64(),
                             hSyncFreq = new DISPLAYCONFIG_RATIONAL
                             {
-                                Numerator = (uint)modeInfo.mode.targetVideoSignalInfo.hSyncFreq.numerator,
-                                Denominator = (uint)modeInfo.mode.targetVideoSignalInfo.hSyncFreq.denominator
+                                Numerator = hSync.GetProperty("numerator").GetUInt32(),
+                                Denominator = hSync.GetProperty("denominator").GetUInt32()
                             },
                             vSyncFreq = new DISPLAYCONFIG_RATIONAL
                             {
-                                Numerator = (uint)modeInfo.mode.targetVideoSignalInfo.vSyncFreq.numerator,
-                                Denominator = (uint)modeInfo.mode.targetVideoSignalInfo.vSyncFreq.denominator
+                                Numerator = vSync.GetProperty("numerator").GetUInt32(),
+                                Denominator = vSync.GetProperty("denominator").GetUInt32()
                             },
                             activeSize = new DISPLAYCONFIG_2DREGION
                             {
-                                cx = (uint)modeInfo.mode.targetVideoSignalInfo.activeSize.cx,
-                                cy = (uint)modeInfo.mode.targetVideoSignalInfo.activeSize.cy
+                                cx = active.GetProperty("cx").GetUInt32(),
+                                cy = active.GetProperty("cy").GetUInt32()
                             },
                             totalSize = new DISPLAYCONFIG_2DREGION
                             {
-                                cx = (uint)modeInfo.mode.targetVideoSignalInfo.totalSize.cx,
-                                cy = (uint)modeInfo.mode.targetVideoSignalInfo.totalSize.cy
+                                cx = total.GetProperty("cx").GetUInt32(),
+                                cy = total.GetProperty("cy").GetUInt32()
                             },
-                            videoStandard = modeInfo.mode.targetVideoSignalInfo.videoStandard,
-                            scanLineOrdering = modeInfo.mode.targetVideoSignalInfo.scanLineOrdering
+                            videoStandard = ParseEnum<D3DKMDT_VIDEO_SIGNAL_STANDARD>(signal.GetProperty("videoStandard")),
+                            scanLineOrdering = ParseEnum<DISPLAYCONFIG_SCANLINE_ORDERING>(signal.GetProperty("scanLineOrdering"))
                         }
                     };
                 }
                 else if (mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
                 {
+                    JsonElement srcMode = modeUnion.GetProperty("sourceMode");
+                    JsonElement pos = srcMode.GetProperty("position");
+
                     mode.sourceMode = new DISPLAYCONFIG_SOURCE_MODE
                     {
-                        width = (uint)modeInfo.mode.sourceMode.width,
-                        height = (uint)modeInfo.mode.sourceMode.height,
-                        pixelFormat = modeInfo.mode.sourceMode.pixelFormat,
+                        width = srcMode.GetProperty("width").GetUInt32(),
+                        height = srcMode.GetProperty("height").GetUInt32(),
+                        pixelFormat = ParseEnum<DISPLAYCONFIG_PIXELFORMAT>(srcMode.GetProperty("pixelFormat")),
                         position = new POINTL
                         {
-                            x = modeInfo.mode.sourceMode.position.x,
-                            y = modeInfo.mode.sourceMode.position.y
+                            x = pos.GetProperty("x").GetInt32(),
+                            y = pos.GetProperty("y").GetInt32()
                         }
                     };
                 }
@@ -1029,15 +1045,15 @@ public class DisplayConfig
             modeInfoArray = [.. modeInfoList];
 
             List<MonitorAdditionalInfo> additionalInfoList = [];
-            foreach (var info in displaySettings.additionalInfo)
+            foreach (JsonElement info in root.GetProperty("additionalInfo").EnumerateArray())
             {
                 additionalInfoList.Add(new MonitorAdditionalInfo
                 {
-                    manufactureId = (ushort)info.manufactureId,
-                    productCodeId = (ushort)info.productCodeId,
-                    valid = (bool)info.valid,
-                    monitorDevicePath = (string)info.monitorDevicePath,
-                    monitorFriendlyDevice = (string)info.monitorFriendlyDevice
+                    manufactureId = info.GetProperty("manufactureId").GetUInt16(),
+                    productCodeId = info.GetProperty("productCodeId").GetUInt16(),
+                    valid = info.GetProperty("valid").GetBoolean(),
+                    monitorDevicePath = info.GetProperty("monitorDevicePath").GetString(),
+                    monitorFriendlyDevice = info.GetProperty("monitorFriendlyDevice").GetString()
                 });
             }
             additionalInfo = [.. additionalInfoList];
@@ -1049,6 +1065,15 @@ public class DisplayConfig
             RequestNotification("Error loading display profile");
             return false;
         }
+    }
+
+    private static TEnum ParseEnum<TEnum>(JsonElement element) where TEnum : struct, Enum
+    {
+        if (element.ValueKind == JsonValueKind.Number)
+        {
+            return (TEnum)Enum.ToObject(typeof(TEnum), element.GetInt64());
+        }
+        return Enum.Parse<TEnum>(element.GetString()!, ignoreCase: true);
     }
 
     public static bool SetDisplaySettings(string fileName)
