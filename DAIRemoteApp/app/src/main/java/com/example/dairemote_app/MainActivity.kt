@@ -2,17 +2,14 @@ package com.example.dairemote_app
 
 import android.os.Bundle
 import android.view.MenuItem
-import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
 import androidx.navigation.NavController
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.AppBarConfiguration
-import androidx.navigation.ui.NavigationUI
 import androidx.navigation.ui.navigateUp
 import androidx.navigation.ui.setupActionBarWithNavController
-import androidx.navigation.ui.setupWithNavController
 import com.example.dairemote_app.databinding.ActivityMainBinding
 import com.google.android.material.navigation.NavigationView
 
@@ -48,6 +45,21 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
             .findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         navController = navHostFragment.navController
 
+        navController.addOnDestinationChangedListener { _, destination, _ ->
+            val menuItemId = when (destination.id) {
+                R.id.mainFragment -> R.id.nav_home
+                R.id.interactionFragment -> R.id.nav_remote
+                R.id.serversFragment -> R.id.nav_server
+                R.id.instructionsFragment -> R.id.nav_help
+                R.id.aboutFragment -> R.id.nav_about
+                R.id.settingsFragment -> R.id.nav_settings
+                else -> null
+            }
+            if (menuItemId != null) {
+                binding.navView.setCheckedItem(menuItemId)
+            }
+        }
+
         appBarConfiguration = AppBarConfiguration(
             topLevelDestinations,
             binding.drawerLayout
@@ -71,17 +83,13 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         if (destinationId != null && navController.currentDestination?.id != destinationId) {
             val navOptions = NavOptions.Builder()
                 .setLaunchSingleTop(true)
-                .setRestoreState(true)
                 .setPopUpTo(
                     R.id.mainFragment,
-                    inclusive = false,
-                    saveState = true
+                    inclusive = false
                 )
                 .build()
 
             navController.navigate(destinationId, null, navOptions)
-        } else if (destinationId == null) {
-            NavigationUI.onNavDestinationSelected(item, navController)
         }
 
         binding.drawerLayout.closeDrawer(GravityCompat.START)
