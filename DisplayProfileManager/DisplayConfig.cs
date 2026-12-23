@@ -1309,7 +1309,7 @@ public class DisplayConfig
                            }
                 }).ToList(),
                 additionalInfo = additionalInfo,
-                defaultAudioDevice = audioManager.GetDefaultAudioDevice().FullName
+                defaultAudioDevice = audioManager.DefaultDeviceName
             };
 
             fileName = Path.Combine(GetDisplayProfilesDirectory(), fileName);

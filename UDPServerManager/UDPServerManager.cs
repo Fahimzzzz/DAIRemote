@@ -403,12 +403,10 @@ public class UDPServerHost : IDisposable
                     IReadOnlyList<string> devices = audioManager.ActiveDeviceNames;
                     if (devices.Count > 0)
                     {
-                        string list = string.Join(",", devices);
-
-                        SendUdpMessage("AudioDevices: " + list
+                        SendUdpMessage("AudioDevices: " + string.Join(",", devices)
                             + "|Volume: " + audioManager.GetVolume()
-                            + "|DefaultAudioDevice: " + audioManager.GetDefaultAudioDevice().FullName
-                            + "|Mute: " + audioManager.GetDefaultAudioDevice().IsMuted);
+                            + "|DefaultAudioDevice: " + (audioManager.DefaultDeviceName ?? "None")
+                            + "|Mute: " + audioManager.IsMuted);
                     }
                     else
                     {

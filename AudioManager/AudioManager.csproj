@@ -5,7 +5,6 @@
 	<TargetFramework>net8.0-windows</TargetFramework>
 	<SelfContained>false</SelfContained>
     <Nullable>enable</Nullable>
-    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Platforms>x64</Platforms>
 	<DebugType>embedded</DebugType>

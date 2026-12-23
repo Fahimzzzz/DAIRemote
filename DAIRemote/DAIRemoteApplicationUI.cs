@@ -262,7 +262,7 @@ public partial class DAIRemoteApplicationUI : Form
     private void PopulateAudioComboBox(IReadOnlyList<string> audioDevices)
     {
         AudioComboBox.Items.Clear();
-        string defaultAudioDevice = audioManager.GetDefaultAudioDevice().FullName;
+        string defaultAudioDevice = audioManager.DefaultDeviceName;
         int defaultIndex = -1;
 
         for (int i = 0; i < audioDevices.Count; i++)
@@ -282,7 +282,7 @@ public partial class DAIRemoteApplicationUI : Form
 
     private void AudioComboBox_SelectedIndexChanged(object? sender, EventArgs e)
     {
-        if (AudioComboBox.SelectedItem is string selectedDevice && selectedDevice != audioManager.GetDefaultAudioDevice().FullName)
+        if (AudioComboBox.SelectedItem is string selectedDevice && selectedDevice != audioManager.DefaultDeviceName)
         {
             audioManager.SetDefaultAudioDevice(selectedDevice);
         }
