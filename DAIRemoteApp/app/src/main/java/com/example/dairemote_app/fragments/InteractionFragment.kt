@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -32,6 +31,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
+import androidx.core.view.isGone
+import androidx.core.view.isVisible
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -66,7 +67,6 @@ class InteractionFragment : Fragment() {
     private lateinit var editText: BackspaceEditText
     private lateinit var interactionsHelpText: TextView
     private lateinit var startTutorial: TextView
-    private val handler = Handler()
     private lateinit var toolbar: KeyboardToolbar
     private var keyboardLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     var vibrator: Vibrator? = null
@@ -118,17 +118,25 @@ class InteractionFragment : Fragment() {
         }
     }
 
-    private fun connectionLossHandler(message: String?) {
+    private fun connectionLossHandler() {
         cleanUp()
 
-        Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
-        findNavController().navigate(R.id.action_to_main)
+        if (!isAdded) return
+
+        if (!findNavController().popBackStack(R.id.mainFragment, false)) {
+            findNavController().navigate(R.id.mainFragment)
+        }
     }
 
     fun messageHost(message: String) {
         if (!viewModel.messageHost(message)) {
-            connectionLossHandler("Connection lost")
+
+            connectionLossHandler()
         }
+    }
+
+    private fun notifyUser(message: String) {
+        Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -196,7 +204,8 @@ class InteractionFragment : Fragment() {
 
     private fun setupViews() {
         if (viewModel.connectionManager == null) {
-            connectionLossHandler("Connection lost")
+            notifyUser("Connection lost")
+            connectionLossHandler()
             return
         }
         setupTouchControls()
@@ -209,7 +218,8 @@ class InteractionFragment : Fragment() {
 
         viewModel.connectionState.observe(viewLifecycleOwner) { isConnected ->
             if (!isConnected) {
-                connectionLossHandler("Connection lost")
+                notifyUser("Connection lost")
+                connectionLossHandler()
             }
         }
     }
@@ -240,7 +250,7 @@ class InteractionFragment : Fragment() {
                         audioListVisible = false
                     }
 
-                    binding.audioControlPanel.visibility == View.VISIBLE -> {
+                    binding.audioControlPanel.isVisible -> {
                         binding.audioControlPanel.visibility = View.GONE
                     }
 
@@ -250,11 +260,15 @@ class InteractionFragment : Fragment() {
                     }
 
                     binding.editText.visibility != View.VISIBLE -> {
-                        findNavController().navigate(R.id.action_to_main)
+                        if (!findNavController().popBackStack(R.id.mainFragment, false)) {
+                            findNavController().navigate(R.id.mainFragment)
+                        }
                     }
 
                     else -> {
-                        findNavController().navigate(R.id.action_to_main)
+                        if (!findNavController().popBackStack(R.id.mainFragment, false)) {
+                            findNavController().navigate(R.id.mainFragment)
+                        }
                     }
                 }
             }
@@ -396,9 +410,9 @@ class InteractionFragment : Fragment() {
         viewModel.audioState.observe(viewLifecycleOwner) { state ->
             state?.let {
                 if (it.error != null) {
-                    Toast.makeText(requireContext(), it.error, Toast.LENGTH_SHORT).show()
+                    notifyUser(it.error)
                     if (it.error == "Connection lost") {
-                        connectionLossHandler("Connection lost")
+                        connectionLossHandler()
                     }
                     return@observe
                 }
@@ -439,7 +453,7 @@ class InteractionFragment : Fragment() {
     private fun setupAudioControls() {
         // Initialize views using view binding
         binding.audiocycle.setOnClickListener {
-            if (audioControlPanel.visibility == View.GONE) {
+            if (audioControlPanel.isGone) {
                 hideDisplayProfilesList()
                 audioControlPanel.visibility = View.VISIBLE
                 try {
@@ -562,7 +576,7 @@ class InteractionFragment : Fragment() {
             if (actionId == EditorInfo.IME_ACTION_DONE ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
             ) {
-                if (!toolbar.getModifierToggled()) {
+                if (!toolbar.modifierToggled) {
                     messageHost("KEYBOARD_WRITE {ENTER}")
                     toolbar.getKeyboardTextView().text = ""
                 }
@@ -582,20 +596,19 @@ class InteractionFragment : Fragment() {
                         textViewText.substring(0, textViewText.length - 1)
                 }
             }
-            if (!toolbar.getModifierToggled()) {
+            if (!toolbar.modifierToggled) {
                 messageHost("KEYBOARD_WRITE {BS}")
             }
         }
 
         editText.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
-                // Empty
-            }
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) =
+                Unit
 
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
                 if (count > before) {
                     val addedChar = s[start + count - 1]
-                    if (!toolbar.getModifierToggled()) {
+                    if (!toolbar.modifierToggled) {
                         messageHost("KEYBOARD_WRITE $addedChar")
                     } else {
                         toolbar.appendKeyCombination(addedChar)
@@ -604,49 +617,31 @@ class InteractionFragment : Fragment() {
                 }
             }
 
-            override fun afterTextChanged(s: Editable) {
-                // Empty
-            }
+            override fun afterTextChanged(s: Editable?) = Unit
         })
 
         // Initialize row 2 and 3 button arrays for keyboardToolbar
         toolbar = KeyboardToolbar(
-            binding.moreOpt,
-            binding.winKey,
-            binding.fnKey,
-            binding.altKey,
-            binding.ctrlKey,
-            binding.shiftKey,
-            binding.keyboardInputView,
-            binding.keyboardToolbar,
-            binding.keyboardExtraButtonsGrid,
-            arrayOf(
-                binding.insertKey,
-                binding.deleteKey,
-                binding.printScreenKey,
-                binding.tabKey,
-                binding.upKey,
-                binding.escKey,
-                binding.soundUpKey,
-                binding.soundDownKey,
-                binding.muteKey,
-                binding.leftKey,
-                binding.downKey,
-                binding.rightKey
+            moreOpts = binding.moreOpt,
+            modifiers = listOf(
+                binding.winKey,
+                binding.fnKey,
+                binding.altKey,
+                binding.ctrlKey,
+                binding.shiftKey
             ),
-            arrayOf(
-                binding.f1Key,
-                binding.f2Key,
-                binding.f3Key,
-                binding.f4Key,
-                binding.f5Key,
-                binding.f6Key,
-                binding.f7Key,
-                binding.f8Key,
-                binding.f9Key,
-                binding.f10Key,
-                binding.f11Key,
-                binding.f12Key
+            keyboardTextInputView = binding.keyboardInputView,
+            keyboardToolbar = binding.keyboardToolbar,
+            keyboardExtraBtnsLayout = binding.keyboardExtraButtonsGrid,
+            p1RowsButtons = arrayOf(
+                binding.insertKey, binding.deleteKey, binding.printScreenKey, binding.tabKey,
+                binding.upKey, binding.escKey, binding.soundUpKey, binding.soundDownKey,
+                binding.muteKey, binding.leftKey, binding.downKey, binding.rightKey
+            ),
+            p2RowsButtons = arrayOf(
+                binding.f1Key, binding.f2Key, binding.f3Key, binding.f4Key,
+                binding.f5Key, binding.f6Key, binding.f7Key, binding.f8Key,
+                binding.f9Key, binding.f10Key, binding.f11Key, binding.f12Key
             )
         )
 
@@ -705,7 +700,9 @@ class InteractionFragment : Fragment() {
             if (viewModel.connectionManager?.getConnectionEstablished() == true) {
                 viewModel.connectionManager?.shutdown()
             }
-            connectionLossHandler("Disconnected from host")
+
+            notifyUser("Disconnected from host")
+            connectionLossHandler()
         }
 
         binding.disconnectHost.setOnLongClickListener {
@@ -728,7 +725,8 @@ class InteractionFragment : Fragment() {
                     }
                 }
             }
-            connectionLossHandler("Restarting Host Application")
+            notifyUser("Restarting Host Application")
+            connectionLossHandler()
             true
         }
     }
@@ -766,7 +764,7 @@ class InteractionFragment : Fragment() {
 
     private fun setupDisplayControls() {
         binding.displays.setOnClickListener {
-            if (binding.displayRecyclerview.visibility == View.GONE) {
+            if (binding.displayRecyclerview.isGone) {
                 hideAudioControlPanel()
                 binding.displayRecyclerview.visibility = View.VISIBLE
                 requestDisplayProfiles()
@@ -787,10 +785,10 @@ class InteractionFragment : Fragment() {
                 }
 
                 is com.example.dairemote_app.viewmodels.Result.Error -> {
+                    notifyUser(result.message)
                     if (result.message == "Connection lost") {
-                        connectionLossHandler(result.message)
+                        connectionLossHandler()
                     } else {
-                        Toast.makeText(requireContext(), result.message, Toast.LENGTH_SHORT).show()
                         updateDisplayProfiles(listOf("Failed to load profiles"))
                     }
                 }
@@ -819,7 +817,6 @@ class InteractionFragment : Fragment() {
         viewModel.displayProfiles.removeObservers(viewLifecycleOwner)
         viewModel.connectionState.removeObservers(viewLifecycleOwner)
 
-        handler.removeCallbacksAndMessages(null)
         _binding = null
     }
 
@@ -838,84 +835,61 @@ class InteractionFragment : Fragment() {
         editText.clearFocus()
     }
 
-    private fun extraToolbarOnClick(view: View) {
-        val viewID = view.id
-        var msg = ""
-        var audio = false
-
-        // Get all modifier button views
-        val modifierButtons = listOf(
-            binding.winKey,
-            binding.fnKey,
-            binding.altKey,
-            binding.ctrlKey,
-            binding.shiftKey
+    private val modifierActiveState by lazy {
+        mapOf(
+            R.id.winKey to { toolbar.winActive },
+            R.id.fnKey to { toolbar.fnActive },
+            R.id.altKey to { toolbar.altActive },
+            R.id.ctrlKey to { toolbar.ctrlActive },
+            R.id.shiftKey to { toolbar.shiftActive }
         )
+    }
 
-        // Handle modifier buttons differently
-        val isModifierButton = modifierButtons.any { it.id == viewID }
+    private fun extraToolbarOnClick(view: View) {
+        val viewId = view.id
 
-        if (isModifierButton) {
-            // Check if this modifier was already active
-            val wasAlreadyActive = when (viewID) {
-                R.id.winKey -> toolbar.winActive
-                R.id.fnKey -> toolbar.fnActive
-                R.id.altKey -> toolbar.altActive
-                R.id.ctrlKey -> toolbar.ctrlActive
-                R.id.shiftKey -> toolbar.shiftActive
-                else -> false
-            }
-
-            // If this modifier was already active, deactivate all
-            if (wasAlreadyActive) {
-                if (toolbar.getKeyCombination().isNotEmpty()) {
+        // Modifier button path
+        modifierActiveState[viewId]?.let { isActive ->
+            if (isActive()) {
+                val combo = toolbar.getKeyCombination()
+                if (combo.isNotEmpty()) {
                     toolbar.addParentheses()
                     messageHost("KEYBOARD_WRITE ${toolbar.getKeyCombination()}")
                 }
-
                 resetKeyboardModifiers()
                 return
             }
 
-            // Toggle the modifier state
-            toolbar.setModifierToggled(toolbar.keyboardToolbarModifier(viewID))
-
-            // Update visual state for all modifiers
+            toolbar.keyboardToolbarModifier(viewId)
             updateModifierButtonColors()
             return
         }
 
-        // Handle regular buttons
-        resetKeyboardModifiers()
+        // Regular button path
+        val page = if (toolbar.getCurrentToolbarPage() == 0) 0 else 1
+        val buttons = toolbar.getButtons(page)
+        val index = buttons.indexOfFirst { it.id == viewId }
+        if (index == -1) return
 
-        // Find which button was pressed
-        for (i in 0..11) {
-            val buttons =
-                if (toolbar.getCurrentToolbarPage() == 0) toolbar.getButtons(0) else toolbar.getButtons(
-                    1
-                )
-            if (viewID == buttons[i].id) {
-                if (toolbar.getCurrentToolbarPage() == 0 && (i == 6 || i == 7 || i == 8)) {
-                    audio = true
-                }
-                msg =
-                    if (toolbar.getCurrentToolbarPage() == 0) toolbar.getKeys(0)[i] else toolbar.getKeys(
-                        1
-                    )[i]
-                break
-            }
-        }
+        val key = toolbar.getKeys(page)[index]
+        val isAudio = page == 0 && index in 6..8
 
         // Visual feedback
         view.setBackgroundColor(Color.LTGRAY)
-        Handler().postDelayed({
-            view.setBackgroundColor(Color.TRANSPARENT)
-        }, 75)
+        view.postDelayed({ view.setBackgroundColor(Color.TRANSPARENT) }, 75L)
 
-        // Handle the action
-        when {
-            audio -> messageHost("AUDIO $msg")
-            msg.isNotEmpty() -> messageHost("KEYBOARD_WRITE $msg")
+        if (toolbar.modifierToggled && !isAudio) {
+            toolbar.appendToKeyCombination(key, key)
+            return
+        }
+
+        resetKeyboardModifiers()
+
+        if (isAudio) {
+            toolbar.getKeyboardTextView().text = ""
+            messageHost("AUDIO $key")
+        } else if (key.isNotEmpty()) {
+            messageHost("KEYBOARD_WRITE $key")
         }
     }
 
@@ -951,7 +925,8 @@ class InteractionFragment : Fragment() {
                     if (reconnected) {
                         setupConnectionMonitoring(250)
                     } else {
-                        connectionLossHandler("Connection timed out")
+                        notifyUser("Connection timed out")
+                        connectionLossHandler()
                     }
                 }
             }

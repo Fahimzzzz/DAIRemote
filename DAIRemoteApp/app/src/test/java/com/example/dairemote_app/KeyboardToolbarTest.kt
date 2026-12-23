@@ -73,17 +73,20 @@ internal class KeyboardToolbarTest {
 
         // Create instance of KeyboardToolbar with mock Views
         keyboardToolbar = KeyboardToolbar(
-            mockMoreOpts,    // More options button
-            mockWinKey,      // Win key
-            mockFnKey,       // Fn key
-            mockAltKey,      // Alt key
-            mockCtrlKey,     // Ctrl key
-            mockShiftKey,    // Shift key
-            mockTextView,    // Mock TextView for keyboard text input
-            mockToolbar,     // Mock Toolbar
-            mockGridLayout,  // Mock GridLayout for toolbar layout
-            mockPage1Buttons,// Mock buttons for page 1
-            mockPage2Buttons // Mock buttons for page 2
+            moreOpts = mockMoreOpts,    // More options button
+            modifiers = listOf(
+                mockWinKey,      // Win key
+                mockFnKey,       // Fn key
+                mockAltKey,      // Alt key
+                mockCtrlKey,     // Ctrl key
+                mockShiftKey,    // Shift key
+                mockTextView,    // Mock TextView for keyboard text input
+            ),
+            keyboardTextInputView = mockTextView,
+            keyboardToolbar = mockToolbar,     // Mock Toolbar
+            keyboardExtraBtnsLayout = mockGridLayout,  // Mock GridLayout for toolbar layout
+            p1RowsButtons = mockPage1Buttons,// Mock buttons for page 1
+            p2RowsButtons = mockPage2Buttons // Mock buttons for page 2
         )
     }
 
@@ -138,7 +141,7 @@ internal class KeyboardToolbarTest {
             "Testing KeyboardToolbarModifier() to ensure it is accepting modifier keys, Ctrl Key in this case."
         )
         assertTrue(
-            keyboardToolbar.getKeyCombination().toString().contains("^("),
+            keyboardToolbar.getKeyCombination().contains("^("),
             "Testing KeyboardToolbarModifier() to ensure it is appending modifiers to keyCombination."
         )
         Assertions.assertEquals(
@@ -163,17 +166,17 @@ internal class KeyboardToolbarTest {
     fun testAllModifierKeys_ProduceExpectedPrefixes() {
         // Alt -> "%("
         assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.altKey))
-        assertEquals("%(", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("%(", keyboardToolbar.getKeyCombination())
         keyboardToolbar.resetKeyboardModifiers()
 
         // Shift -> "+("
         assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.shiftKey))
-        assertEquals("+(", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("+(", keyboardToolbar.getKeyCombination())
         keyboardToolbar.resetKeyboardModifiers()
 
         // Win -> "WIN("
         assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.winKey))
-        assertEquals("WIN(", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("WIN(", keyboardToolbar.getKeyCombination())
         keyboardToolbar.resetKeyboardModifiers()
     }
 
@@ -184,20 +187,20 @@ internal class KeyboardToolbarTest {
         assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.altKey))
         assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.shiftKey))
 
-        assertEquals("^(%(+(", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("^(%(+(", keyboardToolbar.getKeyCombination())
         assertEquals(3, keyboardToolbar.getParenthesesCount())
 
         // 2. Toggling off any active modifier returns false while keeping the chord intact for sending
         assertFalse(keyboardToolbar.keyboardToolbarModifier(R.id.altKey))
-        assertEquals("^(%(+(", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("^(%(+(", keyboardToolbar.getKeyCombination())
         assertEquals(3, keyboardToolbar.getParenthesesCount())
 
         // 3. Closing parentheses and resetting prepares the toolbar for the next input
         keyboardToolbar.addParentheses()
-        assertEquals("^(%(+()))", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("^(%(+()))", keyboardToolbar.getKeyCombination())
 
         keyboardToolbar.resetKeyboardModifiers()
-        assertEquals("", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("", keyboardToolbar.getKeyCombination())
         assertEquals(0, keyboardToolbar.getParenthesesCount())
     }
 
@@ -206,6 +209,6 @@ internal class KeyboardToolbarTest {
         val result = keyboardToolbar.keyboardToolbarModifier(-1)
         assertFalse(result)
         assertEquals(0, keyboardToolbar.getParenthesesCount())
-        assertEquals("", keyboardToolbar.getKeyCombination().toString())
+        assertEquals("", keyboardToolbar.getKeyCombination())
     }
 }

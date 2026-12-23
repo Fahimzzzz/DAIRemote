@@ -254,12 +254,12 @@ public partial class DAIRemoteApplicationUI : Form
         PopulateAudioComboBox(audioManager.ActiveDeviceNames);
     }
 
-    private void OnAudioDevicesUpdated(List<string> devices)
+    private void OnAudioDevicesUpdated(IReadOnlyList<string> devices)
     {
         Invoke(new Action(() => PopulateAudioComboBox(audioManager.ActiveDeviceNames)));
     }
 
-    private void PopulateAudioComboBox(List<string> audioDevices)
+    private void PopulateAudioComboBox(IReadOnlyList<string> audioDevices)
     {
         AudioComboBox.Items.Clear();
         string defaultAudioDevice = audioManager.GetDefaultAudioDevice().FullName;

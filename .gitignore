@@ -3,10 +3,14 @@ obj/*
 *.pdb
 *.suo
 *.user
-.vs/*
+.vs/
 *.sln.docstates
 \obj
 \bin
+
+# Visual Studio publish profiles
+**/Properties/PublishProfiles/
+PublishProfiles/
 
 # Files to ignore from android studio
 

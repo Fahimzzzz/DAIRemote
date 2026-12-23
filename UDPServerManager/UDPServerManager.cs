@@ -400,7 +400,7 @@ public class UDPServerHost : IDisposable
                 }
                 else if (parts[1] == "Devices")
                 {
-                    List<string> devices = audioManager.ActiveDeviceNames;
+                    IReadOnlyList<string> devices = audioManager.ActiveDeviceNames;
                     if (devices.Count > 0)
                     {
                         string list = string.Join(",", devices);

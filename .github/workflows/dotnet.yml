@@ -25,10 +25,10 @@ jobs:
           cache-dependency-path: '**/*.csproj'
 
       - name: Restore dependencies
-        run: dotnet restore DAIRemote.tests
+        run: dotnet restore DAIRemote.tests -r win-x64
 
       - name: Build
-        run: dotnet build DAIRemote.tests --configuration Release --no-restore
+        run: dotnet build DAIRemote.tests --configuration Release -p:Platform=x64 -r win-x64 --no-restore
 
       - name: Test
-        run: dotnet test DAIRemote.tests --configuration Release --no-build --verbosity normal
+        run: dotnet test --project DAIRemote.tests --configuration Release -p:Platform=x64 --no-build --verbosity normal

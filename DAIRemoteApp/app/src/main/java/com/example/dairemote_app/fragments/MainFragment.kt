@@ -1,6 +1,5 @@
 package com.example.dairemote_app.fragments
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -68,7 +67,7 @@ class MainFragment : Fragment() {
                 animateConnectionButton(it)
                 attemptConnection()
             } else {
-                findNavController().navigate(R.id.action_to_interaction)
+                initiateInteractionPage()
             }
         }
     }
@@ -152,7 +151,7 @@ class MainFragment : Fragment() {
                         notifyUser("Connection approved")
                         if (isAdded && !isDetached) {
 //                            ActivityMainBinding.inflate(layoutInflater).HostName.text = "ZZZ"
-                            findNavController().navigate(R.id.action_to_interaction)
+                            initiateInteractionPage()
                         }
                     } else {
                         notifyUser("Denied connection")
@@ -178,11 +177,20 @@ class MainFragment : Fragment() {
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
-    fun moveAppToBackground() {
-        val intent = Intent(Intent.ACTION_MAIN)
-        intent.addCategory(Intent.CATEGORY_HOME)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        startActivity(intent)
+    private fun initiateInteractionPage() {
+        if (!isAdded) return
+        val navController = findNavController()
+        if (navController.currentDestination?.id == R.id.interactionFragment) return
+
+        val navOptions = androidx.navigation.NavOptions.Builder()
+            .setLaunchSingleTop(true)
+            .build()
+
+        if (navController.currentDestination?.getAction(R.id.action_to_interaction) != null) {
+            navController.navigate(R.id.action_to_interaction, null, navOptions)
+        } else {
+            navController.navigate(R.id.interactionFragment, null, navOptions)
+        }
     }
 
     private fun setupBackPressHandler() {
@@ -190,19 +198,14 @@ class MainFragment : Fragment() {
             override fun handleOnBackPressed() {
                 val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
 
-                when {
-                    drawerLayout.isDrawerOpen(GravityCompat.START) -> {
-                        drawerLayout.closeDrawer(GravityCompat.START)
-                    }
-
-                    else -> {
-                        moveAppToBackground()
-                    }
+                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                } else {
+                    requireActivity().moveTaskToBack(true)
                 }
             }
         }
 
-        // Add the callback to the activity's back press dispatcher
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 

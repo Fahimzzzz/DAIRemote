@@ -2,15 +2,14 @@ package com.example.dairemote_app
 
 import android.os.Bundle
 import android.view.MenuItem
-import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
 import androidx.navigation.NavController
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.AppBarConfiguration
 import androidx.navigation.ui.navigateUp
 import androidx.navigation.ui.setupActionBarWithNavController
-import androidx.navigation.ui.setupWithNavController
 import com.example.dairemote_app.databinding.ActivityMainBinding
 import com.google.android.material.navigation.NavigationView
 
@@ -18,6 +17,15 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
     private lateinit var navController: NavController
     private lateinit var binding: ActivityMainBinding
     private lateinit var appBarConfiguration: AppBarConfiguration
+
+    private val topLevelDestinations = setOf(
+        R.id.mainFragment,
+        R.id.interactionFragment,
+        R.id.serversFragment,
+        R.id.instructionsFragment,
+        R.id.aboutFragment,
+        R.id.settingsFragment
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,54 +45,51 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
             .findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         navController = navHostFragment.navController
 
+        navController.addOnDestinationChangedListener { _, destination, _ ->
+            val menuItemId = when (destination.id) {
+                R.id.mainFragment -> R.id.nav_home
+                R.id.interactionFragment -> R.id.nav_remote
+                R.id.serversFragment -> R.id.nav_server
+                R.id.instructionsFragment -> R.id.nav_help
+                R.id.aboutFragment -> R.id.nav_about
+                R.id.settingsFragment -> R.id.nav_settings
+                else -> null
+            }
+            if (menuItemId != null) {
+                binding.navView.setCheckedItem(menuItemId)
+            }
+        }
+
         appBarConfiguration = AppBarConfiguration(
-            setOf(R.id.mainFragment),
+            topLevelDestinations,
             binding.drawerLayout
         )
 
-        // Connect navigation drawer with NavController
         setupActionBarWithNavController(navController, appBarConfiguration)
-        binding.navView.setupWithNavController(navController)
         binding.navView.setNavigationItemSelectedListener(this)
-
-        // Customize the drawer toggle if needed
-        val toggle = ActionBarDrawerToggle(
-            this,
-            binding.drawerLayout,
-            binding.toolbar,
-            R.string.navigation_drawer_open,
-            R.string.navigation_drawer_close
-        )
-        binding.drawerLayout.addDrawerListener(toggle)
-        toggle.syncState()
     }
 
     override fun onNavigationItemSelected(item: MenuItem): Boolean {
-        // Handle navigation item clicks here
-        when (item.itemId) {
-            R.id.nav_home -> {
-                navController.navigate(R.id.mainFragment)
-            }
+        val destinationId = when (item.itemId) {
+            R.id.nav_home -> R.id.mainFragment
+            R.id.nav_remote -> R.id.interactionFragment
+            R.id.nav_server -> R.id.serversFragment
+            R.id.nav_help -> R.id.instructionsFragment
+            R.id.nav_about -> R.id.aboutFragment
+            R.id.nav_settings -> R.id.settingsFragment
+            else -> null
+        }
 
-            R.id.nav_remote -> {
-                navController.navigate(R.id.interactionFragment)
-            }
+        if (destinationId != null && navController.currentDestination?.id != destinationId) {
+            val navOptions = NavOptions.Builder()
+                .setLaunchSingleTop(true)
+                .setPopUpTo(
+                    R.id.mainFragment,
+                    inclusive = false
+                )
+                .build()
 
-            R.id.nav_server -> {
-                navController.navigate(R.id.serversFragment)
-            }
-
-            R.id.nav_help -> {
-                navController.navigate(R.id.instructionsFragment)
-            }
-
-            R.id.nav_about -> {
-                navController.navigate(R.id.aboutFragment)
-            }
-
-            R.id.nav_settings -> {
-                navController.navigate(R.id.settingsFragment)
-            }
+            navController.navigate(destinationId, null, navOptions)
         }
 
         binding.drawerLayout.closeDrawer(GravityCompat.START)

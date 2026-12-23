@@ -44,21 +44,16 @@ class AboutFragment : Fragment() {
             override fun handleOnBackPressed() {
                 val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
 
-                when {
-                    drawerLayout.isDrawerOpen(GravityCompat.START) -> {
-                        drawerLayout.closeDrawer(GravityCompat.START)
-                    }
-
-                    else -> {
-                        // Let default back press behavior work
-                        isEnabled = false
-                        findNavController().navigate(R.id.action_to_main)
+                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                } else {
+                    if (!findNavController().popBackStack(R.id.mainFragment, false)) {
+                        findNavController().navigate(R.id.mainFragment)
                     }
                 }
             }
         }
 
-        // Add the callback to the activity's back press dispatcher
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 }

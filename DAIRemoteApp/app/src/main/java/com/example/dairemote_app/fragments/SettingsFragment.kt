@@ -5,7 +5,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
+import androidx.navigation.fragment.findNavController
 import com.example.dairemote_app.R
 import com.example.dairemote_app.utils.SharedPrefsHelper
 import com.google.android.material.button.MaterialButton
@@ -53,6 +57,7 @@ class SettingsFragment : Fragment() {
         initializeViews(view)
         loadSavedSettings()
         setupClickListeners()
+        setupBackPressHandler()
     }
 
     private fun initializeViews(view: View) {
@@ -139,5 +144,23 @@ class SettingsFragment : Fragment() {
 
     private fun showError(message: String) {
         Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun setupBackPressHandler() {
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
+
+                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                } else {
+                    if (!findNavController().popBackStack(R.id.mainFragment, false)) {
+                        findNavController().navigate(R.id.mainFragment)
+                    }
+                }
+            }
+        }
+
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 }
