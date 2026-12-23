@@ -140,7 +140,7 @@ class ServersFragment : Fragment() {
                     availableHosts.clear()
                     availableHosts.addAll(result.hosts)
 
-                    if(availableHosts.isEmpty()) {
+                    if (availableHosts.isEmpty()) {
                         scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
                         mdns = MdnsHostDiscovery(requireContext())
                         scope!!.launch {
@@ -181,7 +181,7 @@ class ServersFragment : Fragment() {
                     // Back on main thread to update UI
                     scope.launch {
                         withContext(Dispatchers.Main) {
-                            if(discoveredHosts.isEmpty()) {
+                            if (discoveredHosts.isEmpty()) {
                                 notifyUser("No hosts found")
                                 binding.swipeRefreshLayout.isRefreshing = false
                             } else {
@@ -233,9 +233,20 @@ class ServersFragment : Fragment() {
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun initiateInteractionPage(message: String) {
-        notifyUser(message)
-        findNavController().navigate(R.id.action_to_interaction)
+    private fun initiateInteractionPage() {
+        if (!isAdded) return
+        val navController = findNavController()
+        if (navController.currentDestination?.id == R.id.interactionFragment) return
+
+        val navOptions = androidx.navigation.NavOptions.Builder()
+            .setLaunchSingleTop(true)
+            .build()
+
+        if (navController.currentDestination?.getAction(R.id.action_to_interaction) != null) {
+            navController.navigate(R.id.action_to_interaction, null, navOptions)
+        } else {
+            navController.navigate(R.id.interactionFragment, null, navOptions)
+        }
     }
 
     private fun priorConnectionEstablishedCheck(host: String): Boolean {
@@ -248,7 +259,8 @@ class ServersFragment : Fragment() {
                     viewModel.connectionManager = null // Clear the old manager
                     return false // Allow new connection attempt
                 } else {
-                    initiateInteractionPage("Already connected")
+                    notifyUser("Already connected")
+                    initiateInteractionPage()
                     return true
                 }
             }
@@ -278,7 +290,8 @@ class ServersFragment : Fragment() {
                             // Save the successful connection
                             sharedPrefsHelper.saveLastConnectedHost(server)
                             adapter.notifyDataSetChanged() // Update star visibility
-                            initiateInteractionPage("Connected to: $server")
+                            notifyUser("Connected to: $server")
+                            initiateInteractionPage()
                         } else {
                             notifyUser("Connection failed")
                             manager.resetConnectionManager()
@@ -302,19 +315,16 @@ class ServersFragment : Fragment() {
             override fun handleOnBackPressed() {
                 val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
 
-                when {
-                    drawerLayout.isDrawerOpen(GravityCompat.START) -> {
-                        drawerLayout.closeDrawer(GravityCompat.START)
-                    }
-
-                    else -> {
-                        findNavController().navigate(R.id.action_to_main)
+                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                } else {
+                    if (!findNavController().popBackStack(R.id.mainFragment, false)) {
+                        findNavController().navigate(R.id.mainFragment)
                     }
                 }
             }
         }
 
-        // Add the callback to the activity's back press dispatcher
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 

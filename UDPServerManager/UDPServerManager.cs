@@ -37,6 +37,12 @@ public class UDPServerHost : IDisposable
         udpServer.Dispose();
     }
 
+    private void RestartApplication()
+    {
+        Application.Restart();
+        Environment.Exit(0);
+    }
+
     public void SetLastHeartbeat(DateTime time)
     {
         this.lastHeartbeatTime = time;
@@ -70,7 +76,7 @@ public class UDPServerHost : IDisposable
             byte[] handshakeData = udpServer.Receive(ref remoteEP);
 
             // Check if device is blocked
-            if (deviceHistoryManager.IsDeviceBlocked(remoteEP.Address.ToString()))
+            if (IsDeviceBlocked(remoteEP.Address.ToString()))
             {
                 return false;
             }
@@ -89,6 +95,23 @@ public class UDPServerHost : IDisposable
         }
     }
 
+    private bool IsDeviceBlocked(string ipAddress)
+    {
+        return deviceHistoryManager.IsDeviceBlocked(ipAddress);
+    }
+
+    private bool IsDeviceApproved(string ipAddress)
+    {
+        return deviceHistoryManager.SearchDeviceHistory(ipAddress);
+    }
+
+    private void ClientConnected(string ipAddress)
+    {
+        clientAddress = ipAddress;
+        isClientConnected = true;
+        advertiser.StopAdvertising();
+    }
+
     public bool AwaitApproval(string deviceName)
     {
         SendUdpMessage("Wait");
@@ -96,7 +119,7 @@ public class UDPServerHost : IDisposable
         string port = remoteEP.Port.ToString();
 
         // Check if device is blocked
-        if (deviceHistoryManager.IsDeviceBlocked(ip))
+        if (IsDeviceBlocked(ip))
         {
             string denialMessage = "Denied";
             byte[] denialBytes = Encoding.ASCII.GetBytes(denialMessage);
@@ -105,14 +128,12 @@ public class UDPServerHost : IDisposable
         }
 
         // Check if device is already approved
-        if (deviceHistoryManager.SearchDeviceHistory(ip))
+        if (IsDeviceApproved(ip))
         {
             string approvalMessage = "Approved";
             byte[] approvalBytes = Encoding.ASCII.GetBytes(approvalMessage);
             udpServer.Send(approvalBytes, approvalBytes.Length, remoteEP);
-            clientAddress = ip;
-
-            advertiser.StopAdvertising();
+            ClientConnected(ip);
 
             return true;
         }
@@ -126,9 +147,7 @@ public class UDPServerHost : IDisposable
                 string approvalMessage = "Approved";
                 byte[] approvalBytes = Encoding.ASCII.GetBytes(approvalMessage);
                 udpServer.Send(approvalBytes, approvalBytes.Length, remoteEP);
-                clientAddress = ip;
-
-                advertiser.StopAdvertising();
+                ClientConnected(ip);
 
                 return true;
             }
@@ -166,7 +185,6 @@ public class UDPServerHost : IDisposable
                     // regarding volume
                     await Task.Run(() => this.audioManager = AudioManager.AudioDeviceManager.GetInstance());
 
-                    isClientConnected = true;
                     break;
                 }
             }
@@ -231,10 +249,12 @@ public class UDPServerHost : IDisposable
 
     private bool HandleReceivedData(string receivedData)
     {
+        // Response to handshake messages
         if (receivedData.StartsWith("Hello, I'm"))
         {
             SendUdpMessage("Hello, I'm " + Environment.MachineName);
         }
+        // Response to handshake messages from servers page
         else if (receivedData.StartsWith("Hello, DAI"))
         {
             SendUdpMessage("Hello, I'm " + Environment.MachineName);
@@ -267,6 +287,10 @@ public class UDPServerHost : IDisposable
                     RetrieveCommand(receivedData);
                 }
             }
+        }
+        else if (receivedData.Equals("DroidHeartBeat", StringComparison.OrdinalIgnoreCase))
+        {
+            SendUdpMessage("ReconnectRequired");
         }
         return false;
     }
@@ -376,7 +400,7 @@ public class UDPServerHost : IDisposable
                 }
                 else if (parts[1] == "Devices")
                 {
-                    List<string> devices = audioManager.ActiveDeviceNames;
+                    IReadOnlyList<string> devices = audioManager.ActiveDeviceNames;
                     if (devices.Count > 0)
                     {
                         string list = string.Join(",", devices);
@@ -410,6 +434,10 @@ public class UDPServerHost : IDisposable
                 {
                     audioManager.CycleAudioDevice();
                 }
+                else if (parts[1] == "RefreshDevices")
+                {
+                    audioManager.RefreshAudioDeviceSubscriptions();
+                }
                 break;
             case "AudioVolume":
                 audioManager.SetVolume(Convert.ToDouble(parts[1]));
@@ -440,6 +468,9 @@ public class UDPServerHost : IDisposable
                 break;
             case "DisplayConnect":
                 DisplayConfig.SetDisplaySettings(Path.Combine(DisplayConfig.GetDisplayProfilesDirectory(), parts[1] + ".json"));
+                break;
+            case "RestartApplication":
+                RestartApplication();
                 break;
             case "HOST":
                 SendUdpMessage("HostName: " + Environment.MachineName);

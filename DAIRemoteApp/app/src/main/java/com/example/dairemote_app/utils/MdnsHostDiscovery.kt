@@ -31,7 +31,8 @@ class MdnsHostDiscovery(private val context: Context) {
 
         discoveryJob = scope.launch(Dispatchers.IO) {
             try {
-                val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                val wifiManager =
+                    context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
                 val lock = wifiManager.createMulticastLock("mDNSLock").apply {
                     acquire()
                 }

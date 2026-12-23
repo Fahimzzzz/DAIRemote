@@ -4,17 +4,38 @@ using AudioSwitcher.AudioApi.Observables;
 
 namespace AudioManager;
 
-public class AudioDeviceManager
+public interface IAudioDeviceManager : IDisposable
 {
-    private static AudioDeviceManager aduioDeviceManagerInstance;
-    private CoreAudioDevice defaultAudioDevice;
-    private CoreAudioController audioController;
-    private List<CoreAudioDevice> audioDevices;
-    private IDisposable defaultDeviceSubscription;
-    private List<IDisposable> deviceSubscriptions = new List<IDisposable>();
+    event Action<IReadOnlyList<string>>? AudioDevicesUpdated;
+    IReadOnlyList<string> ActiveDeviceNames { get; }
+    CoreAudioDevice? GetDefaultAudioDevice();
+    void SetDefaultAudioDevice(CoreAudioDevice audioDevice);
+    void SetDefaultAudioDevice(string deviceFullName);
+    void SetVolume(double volume);
+    double GetVolume();
+    void IncreaseVolume(int increment = 1);
+    void DecreaseVolume(int decrement = 1);
+    void SetAudioMute(bool mute = true);
+    void ToggleAudioMute();
+    void CycleAudioDevice();
+    void RefreshAudioDeviceSubscriptions();
+}
 
-    public delegate void AudioDevicesUpdatedEventHandler(List<string> devices);
-    public event AudioDevicesUpdatedEventHandler AudioDevicesUpdated;
+public class AudioDeviceManager : IAudioDeviceManager
+{
+    private static readonly object InstanceLock = new();
+    private static AudioDeviceManager? instance;
+
+    private readonly object gate = new();
+    private readonly CoreAudioController audioController;
+    private readonly List<IDisposable> deviceSubscriptions = new();
+    private readonly IDisposable? defaultDeviceSubscription;
+
+    private CoreAudioDevice? defaultAudioDevice;
+    private List<CoreAudioDevice> audioDevices = new();
+    private bool disposed;
+
+    public event Action<IReadOnlyList<string>>? AudioDevicesUpdated;
 
     public AudioDeviceManager()
     {
@@ -27,192 +48,214 @@ public class AudioDeviceManager
         defaultDeviceSubscription = audioController.AudioDeviceChanged.Subscribe(OnDefaultDeviceChanged);
 
         // Set the initial values for variables needed for functions
-        SetAudioDefaults();
-        SubscribeAudioDevices();
+        lock (gate)
+        {
+            SetAudioDefaultsLocked();
+            SubscribeAudioDevicesLocked();
+        }
+    }
+    public static AudioDeviceManager GetInstance()
+    {
+        lock (InstanceLock)
+        {
+            instance ??= new AudioDeviceManager();
+            return instance;
+        }
+    }
+
+    public IReadOnlyList<string> ActiveDeviceNames
+    {
+        get
+        {
+            lock (gate)
+            {
+                return audioDevices.Select(d => d.FullName).ToList();
+            }
+        }
     }
 
     private void OnDefaultDeviceChanged(DeviceChangedArgs args)
     {
-        if (args.ChangedType == DeviceChangedType.DefaultChanged)
+        if (disposed || args.ChangedType != DeviceChangedType.DefaultChanged)
+            return;
+
+        IReadOnlyList<string> snapshot;
+        lock (gate)
         {
-            SetAudioDefaults();
-            AudioDevicesUpdated?.Invoke(ActiveDeviceNames);
+            if (disposed) return;
+            SetAudioDefaultsLocked();
+            snapshot = audioDevices.Select(d => d.FullName).ToList();
         }
+
+        AudioDevicesUpdated?.Invoke(snapshot);
     }
 
     private void OnAudioDeviceChanged(DeviceChangedArgs args)
     {
-        Thread.Sleep(1000);
-        // Only refresh if the device state changed (ignores volume/mute)
-        if (args.ChangedType == DeviceChangedType.StateChanged)
+        if (disposed || args.ChangedType != DeviceChangedType.StateChanged)
+            return;
+
+        IReadOnlyList<string> snapshot;
+        lock (gate)
         {
-            SetAudioDefaults();
-            AudioDevicesUpdated?.Invoke(ActiveDeviceNames);
+            if (disposed) return;
+            SetAudioDefaultsLocked();
+            snapshot = audioDevices.Select(d => d.FullName).ToList();
+        }
+
+        AudioDevicesUpdated?.Invoke(snapshot);
+    }
+
+    private void SubscribeAudioDevicesLocked()
+    {
+        ClearDeviceSubscriptionsLocked();
+
+        var playbackDevices = audioController.GetPlaybackDevices();
+        if (playbackDevices is null) return;
+
+        foreach (var device in playbackDevices)
+        {
+            if (device?.StateChanged is null) continue;
+            deviceSubscriptions.Add(device.StateChanged.Subscribe(OnAudioDeviceChanged));
         }
     }
 
-    public void SubscribeAudioDevices()
+    private void ClearDeviceSubscriptionsLocked()
     {
-        // Clear existing subscriptions
         foreach (var sub in deviceSubscriptions)
         {
-            sub.Dispose();
+            sub?.Dispose();
         }
         deviceSubscriptions.Clear();
-
-        // Subscribe to all playback devices
-        foreach (CoreAudioDevice device in audioController.GetPlaybackDevices())
-        {
-            var subscription = device.StateChanged.Subscribe(OnAudioDeviceChanged);
-            deviceSubscriptions.Add(subscription);
-        }
     }
 
-    private void SetAudioDefaults()
+    private void SetAudioDefaultsLocked()
     {
-        if (audioController != null)
-        {
-            // Set the initial values for variables needed for functions
-            defaultAudioDevice = audioController.DefaultPlaybackDevice;
-            // Get list of active devices
-            SetActiveDevices();
-        }
+        defaultAudioDevice = audioController.DefaultPlaybackDevice;
+        var active = audioController.GetPlaybackDevices()?
+            .Where(d => d.State == DeviceState.Active)
+            .ToList();
+        audioDevices = active ?? new List<CoreAudioDevice>();
     }
 
     public void RefreshAudioDeviceSubscriptions()
     {
-        // Clear existing subscriptions
-        foreach (var sub in deviceSubscriptions)
+        IReadOnlyList<string> snapshot;
+        lock (gate)
         {
-            sub.Dispose();
+            if (disposed) return;
+            SetAudioDefaultsLocked();
+            SubscribeAudioDevicesLocked();
+            snapshot = audioDevices.Select(d => d.FullName).ToList();
         }
-        deviceSubscriptions.Clear();
 
-        // Renew default device subscription
-        defaultDeviceSubscription?.Dispose();
-        defaultDeviceSubscription = audioController.AudioDeviceChanged.Subscribe(OnDefaultDeviceChanged);
-
-        SetAudioDefaults();
-        SubscribeAudioDevices();
-        AudioDevicesUpdated?.Invoke(ActiveDeviceNames);
+        AudioDevicesUpdated?.Invoke(snapshot);
     }
 
-    public void Dispose()
+    public CoreAudioDevice? GetDefaultAudioDevice()
     {
-        defaultDeviceSubscription?.Dispose();
-        foreach (var sub in deviceSubscriptions)
+        lock (gate)
         {
-            sub.Dispose();
+            return defaultAudioDevice;
         }
-        audioController?.Dispose();
     }
-
-    public static AudioDeviceManager GetInstance()
-    {
-        aduioDeviceManagerInstance ??= new AudioDeviceManager();
-        return aduioDeviceManagerInstance;
-    }
-
-    public CoreAudioDevice GetDefaultAudioDevice() { return this.defaultAudioDevice; }
 
     public void SetDefaultAudioDevice(CoreAudioDevice audioDevice)
     {
-        if (audioDevice != this.defaultAudioDevice)
+        if (audioDevice is null) return;
+
+        lock (gate)
         {
-            this.defaultAudioDevice = audioDevice;
-            this.defaultAudioDevice.SetAsDefault();
+            if (ReferenceEquals(audioDevice, defaultAudioDevice)) return;
+            defaultAudioDevice = audioDevice;
+            defaultAudioDevice.SetAsDefault();
         }
     }
 
     public void SetDefaultAudioDevice(string deviceFullName)
     {
-        CoreAudioDevice matchedDevice = audioDevices.FirstOrDefault(d => d.FullName == deviceFullName);
-
-        if (matchedDevice != null)
+        CoreAudioDevice? matched;
+        lock (gate)
         {
-            SetDefaultAudioDevice(matchedDevice);
+            matched = audioDevices.FirstOrDefault(d => d.FullName == deviceFullName);
+        }
+
+        if (matched is not null)
+        {
+            SetDefaultAudioDevice(matched);
         }
     }
-
-    public List<CoreAudioDevice> GetActiveDevices() { return this.audioDevices; }
-
-    public void SetActiveDevices()
-    {
-        audioDevices = GetAllActiveAudioDevices().ToList();
-    }
-
-    public IEnumerable<CoreAudioDevice> GetAllActiveAudioDevices()
-    {
-        return audioController.GetPlaybackDevices().Where(device => device.State == AudioSwitcher.AudioApi.DeviceState.Active);
-    }
-
-    public List<string> ActiveDeviceNames => audioDevices.Select(d => d.FullName).ToList();
 
     public void SetVolume(double volume)
     {
-        this.defaultAudioDevice.Volume = volume;
+        var device = GetDefaultAudioDevice();
+        if (device is not null)
+        {
+            device.Volume = Math.Clamp(volume, 0, 100);
+        }
     }
 
-    public double GetVolume()
-    {
-        return this.defaultAudioDevice.Volume;
-    }
+    public double GetVolume() => GetDefaultAudioDevice()?.Volume ?? 0;
 
     public void IncreaseVolume(int increment = 1)
     {
-        double volume = GetVolume();
-        if (volume < 100 && increment > 0)
-        {
-            double setVolume = volume + increment;
-            if (setVolume <= 100)
-            {
-                SetVolume(setVolume);
-            }
-            else
-            {
-                SetVolume(100);
-            }
-        }
+        if (increment <= 0) return;
+        SetVolume(GetVolume() + increment);
     }
 
     public void DecreaseVolume(int decrement = 1)
     {
-        double volume = GetVolume();
-        if (volume > 0 && decrement > 0)
-        {
-            double setVolume = volume - decrement;
-            if (setVolume >= 0)
-            {
-                SetVolume(setVolume);
-            }
-            else
-            {
-                SetVolume(0);
-            }
-        }
+        if (decrement <= 0) return;
+        SetVolume(GetVolume() - decrement);
     }
 
-    public void SetAudioMute(bool mute = true)
-    {
-        this.defaultAudioDevice.Mute(mute);
-    }
+    public void SetAudioMute(bool mute = true) => GetDefaultAudioDevice()?.Mute(mute);
 
     public void ToggleAudioMute()
     {
-        SetAudioMute(!this.defaultAudioDevice.IsMuted);
+        var device = GetDefaultAudioDevice();
+        if (device is not null)
+        {
+            device.Mute(!device.IsMuted);
+        }
     }
 
     public void CycleAudioDevice()
     {
-        if (this.audioDevices.Count > 1)
+        CoreAudioDevice? next;
+        IReadOnlyList<string> snapshot;
+
+        lock (gate)
         {
-            // Get the index of the current default device
-            int currentIndex = audioDevices.FindIndex(device => device.Id == defaultAudioDevice.Id);
-            // Calculate the next index in a circular manner
-            int nextIndex = (currentIndex + 1) % audioDevices.Count;
-            // Set the next device as the default audio device
-            SetDefaultAudioDevice(audioDevices[nextIndex]);
-            AudioDevicesUpdated?.Invoke(ActiveDeviceNames);
+            if (audioDevices.Count <= 1 || defaultAudioDevice is null) return;
+            int currentIndex = audioDevices.FindIndex(d => d.Id == defaultAudioDevice.Id);
+            int nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % audioDevices.Count;
+            next = audioDevices[nextIndex];
+            defaultAudioDevice = next;
+            next.SetAsDefault();
+            snapshot = audioDevices.Select(d => d.FullName).ToList();
+        }
+
+        AudioDevicesUpdated?.Invoke(snapshot);
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            defaultDeviceSubscription?.Dispose();
+            ClearDeviceSubscriptionsLocked();
+            audioController.Dispose();
+        }
+
+        lock (InstanceLock)
+        {
+            if (ReferenceEquals(instance, this))
+            {
+                instance = null;
+            }
         }
     }
 }

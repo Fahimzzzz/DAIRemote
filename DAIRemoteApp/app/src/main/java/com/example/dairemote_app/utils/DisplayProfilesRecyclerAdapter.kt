@@ -10,7 +10,7 @@ import com.example.dairemote_app.R
 
 class DisplayProfilesRecyclerAdapter(
     private var displayProfiles: List<String>,
-    private val connectionManager: ConnectionManager
+    private val connectionManager: ConnectionManager?
 ) : RecyclerView.Adapter<DisplayProfilesRecyclerAdapter.OptionViewHolder>() {
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): OptionViewHolder {
         val view = LayoutInflater.from(parent.context)
@@ -27,7 +27,7 @@ class DisplayProfilesRecyclerAdapter(
         } else {
             holder.button.text = displayProfiles[position]
             holder.button.setBackgroundColor(Color.parseColor("#077063"))
-            holder.button.setOnClickListener { connectionManager.sendHostMessage("DisplayConnect " + holder.button.text.toString()) }
+            holder.button.setOnClickListener { connectionManager?.sendHostMessage("DisplayConnect " + holder.button.text.toString()) }
         }
     }
 

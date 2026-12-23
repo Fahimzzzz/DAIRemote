@@ -1,8 +1,9 @@
 ﻿using DisplayProfileManager;
-using Newtonsoft.Json;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace DAIRemote;
+
 public partial class HotkeyManager : Form
 {
     private readonly AudioManager.AudioDeviceManager audioManager = AudioManager.AudioDeviceManager.GetInstance();
@@ -53,11 +54,12 @@ public partial class HotkeyManager : Form
     {
         if (File.Exists(ConfigFilePath))
         {
-            hotkeyConfigs = JsonConvert.DeserializeObject<Dictionary<string, HotkeyConfig>>(File.ReadAllText(ConfigFilePath));
+            using FileStream fs = File.OpenRead(ConfigFilePath);
+            hotkeyConfigs = JsonSerializer.Deserialize<Dictionary<string, HotkeyConfig>>(fs) ?? [];
         }
         else
         {
-            hotkeyConfigs = new Dictionary<string, HotkeyConfig>();
+            hotkeyConfigs = [];
         }
     }
 

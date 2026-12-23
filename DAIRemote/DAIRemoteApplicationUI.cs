@@ -1,7 +1,7 @@
 using DisplayProfileManager;
 using Microsoft.Win32;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using UDPServerManagerForm;
 
 namespace DAIRemote;
@@ -254,12 +254,12 @@ public partial class DAIRemoteApplicationUI : Form
         PopulateAudioComboBox(audioManager.ActiveDeviceNames);
     }
 
-    private void OnAudioDevicesUpdated(List<string> devices)
+    private void OnAudioDevicesUpdated(IReadOnlyList<string> devices)
     {
         Invoke(new Action(() => PopulateAudioComboBox(audioManager.ActiveDeviceNames)));
     }
 
-    private void PopulateAudioComboBox(List<string> audioDevices)
+    private void PopulateAudioComboBox(IReadOnlyList<string> audioDevices)
     {
         AudioComboBox.Items.Clear();
         string defaultAudioDevice = audioManager.GetDefaultAudioDevice().FullName;
@@ -450,9 +450,13 @@ public partial class DAIRemoteApplicationUI : Form
     private void ShowAudioDevicesList(string profilePath)
     {
         // Read current settings first
-        string json = File.ReadAllText(profilePath);
-        JObject displaySettings = JObject.Parse(json);
-        string currentDefaultDevice = displaySettings["defaultAudioDevice"]?.ToString();
+        JsonNode displaySettings;
+        using (FileStream fs = File.OpenRead(profilePath))
+        {
+            displaySettings = JsonNode.Parse(fs) ?? new JsonObject();
+        }
+
+        string? currentDefaultDevice = displaySettings["defaultAudioDevice"]?.GetValue<string>();
 
         // Populate the list
         audioListBox.Items.Clear();
@@ -472,7 +476,10 @@ public partial class DAIRemoteApplicationUI : Form
         if (audioDialog.ShowDialog() == DialogResult.OK && audioListBox.SelectedItem != null)
         {
             displaySettings["defaultAudioDevice"] = audioListBox.SelectedItem.ToString();
-            File.WriteAllText(profilePath, displaySettings.ToString(Formatting.Indented));
+
+            using FileStream writeStream = File.Create(profilePath);
+            using Utf8JsonWriter writer = new(writeStream, new JsonWriterOptions { Indented = true });
+            displaySettings.WriteTo(writer);
         }
     }
 

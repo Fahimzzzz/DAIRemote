@@ -1,4 +1,5 @@
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     alias(libs.plugins.android.application)
@@ -42,9 +43,11 @@ android {
     }
 }
 
-dependencies {
+val mockitoAgent = configurations.create("mockitoAgent")
 
+dependencies {
     implementation(libs.appcompat)
+    implementation(libs.lifecycle.process)
     implementation(libs.material)
     implementation(libs.activity)
     implementation(libs.constraintlayout)
@@ -52,67 +55,45 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.jmdns)
     implementation(libs.swiperefreshlayout)
+    implementation(libs.navigation.fragment.ktx)
+    implementation(libs.navigation.ui.ktx)
+    implementation(libs.lifecycle.viewmodel.ktx)
+    implementation(libs.lifecycle.livedata.ktx)
+
     testImplementation(libs.junit)
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.mockito.core)
+    testImplementation("org.mockito:mockito-junit-jupiter:5.18.0")
+    testRuntimeOnly(libs.junit.platform.launcher)
+    testRuntimeOnly(libs.junit.vintage.engine)
+    mockitoAgent(libs.mockito.core) { isTransitive = false }
+
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
-    testImplementation(libs.mockito.core)
-    implementation (libs.navigation.fragment.ktx)
-    implementation (libs.navigation.ui.ktx)
-    implementation (libs.lifecycle.viewmodel.ktx)
-    implementation (libs.lifecycle.livedata.ktx)
-    implementation (libs.material)
-
-    implementation (libs.jmdns)
 }
 
-// Test Logging
-tasks.withType<Test> {
+class MockitoAgentArgumentProvider(
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    val agentJar: FileCollection
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> =
+        listOf("-javaagent:${agentJar.singleFile.absolutePath}")
+}
+
+// Built-in Test Logging & Mockito Agent (Configuration Cache safe)
+tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(MockitoAgentArgumentProvider(mockitoAgent))
     testLogging {
+        events(
+            TestLogEvent.PASSED,
+            TestLogEvent.SKIPPED,
+            TestLogEvent.FAILED
+        )
         exceptionFormat = TestExceptionFormat.FULL
-        events("started", "skipped", "passed", "failed")
+        showExceptions = true
+        showCauses = true
+        showStackTraces = true
         showStandardStreams = true
     }
-
-    var totalTests = 0
-    var passedTests = 0
-    var failedTests = 0
-    var skippedTests = 0
-
-    // Track test statuses
-    addTestListener(object : TestListener {
-        override fun beforeTest(testDescriptor: TestDescriptor) {
-            // Do nothing
-        }
-
-        override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {
-            totalTests++
-            when (result.resultType) {
-                TestResult.ResultType.SUCCESS -> passedTests++
-                TestResult.ResultType.FAILURE -> failedTests++
-                TestResult.ResultType.SKIPPED -> skippedTests++
-            }
-        }
-
-        override fun beforeSuite(suite: TestDescriptor) {
-            // Do nothing
-        }
-
-        override fun afterSuite(suite: TestDescriptor, result: TestResult) {
-            if (suite.parent == null) {
-                println(
-                    """
-                    -------------
-                    Test Summary:
-                    -------------
-                    Total: $totalTests
-                    Passed: $passedTests
-                    Failed: $failedTests
-                    Skipped: $skippedTests
-                    -------------
-                    """.trimIndent()
-                )
-            }
-        }
-    })
 }

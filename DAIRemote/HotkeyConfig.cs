@@ -1,6 +1,7 @@
 ﻿using System.Text.Json.Serialization;
 
 namespace DAIRemote;
+
 public class HotkeyConfig
 {
     public string Action { get; set; }

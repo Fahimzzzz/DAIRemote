@@ -1,6 +1,5 @@
 package com.example.dairemote_app.fragments
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -51,7 +50,7 @@ class MainFragment : Fragment() {
 
         sharedPrefsHelper = SharedPrefsHelper(requireContext())
 
-        if(sharedPrefsHelper.getAutoConnectionSetting()) {
+        if (sharedPrefsHelper.getAutoConnectionSetting()) {
             // Check for saved host and attempt automatic connection
             val savedHost = sharedPrefsHelper.getLastConnectedHost()
             if (savedHost != null && viewModel.connectionState.value != true) {
@@ -68,7 +67,7 @@ class MainFragment : Fragment() {
                 animateConnectionButton(it)
                 attemptConnection()
             } else {
-                findNavController().navigate(R.id.action_to_interaction)
+                initiateInteractionPage()
             }
         }
     }
@@ -104,7 +103,7 @@ class MainFragment : Fragment() {
             // Start discovery with 5 second timeout
             mdns?.startDiscovery(timeoutMillis = 5000L) { discoveredHosts ->
                 binding.connectionLoading.visibility = View.GONE
-                if(discoveredHosts.isEmpty()) {
+                if (discoveredHosts.isEmpty()) {
                     notifyUser("No hosts found")
                 } else {
                     handleHostSearchResult(discoveredHosts)
@@ -152,7 +151,7 @@ class MainFragment : Fragment() {
                         notifyUser("Connection approved")
                         if (isAdded && !isDetached) {
 //                            ActivityMainBinding.inflate(layoutInflater).HostName.text = "ZZZ"
-                            findNavController().navigate(R.id.action_to_interaction)
+                            initiateInteractionPage()
                         }
                     } else {
                         notifyUser("Denied connection")
@@ -178,11 +177,20 @@ class MainFragment : Fragment() {
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
-    fun moveAppToBackground() {
-        val intent = Intent(Intent.ACTION_MAIN)
-        intent.addCategory(Intent.CATEGORY_HOME)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        startActivity(intent)
+    private fun initiateInteractionPage() {
+        if (!isAdded) return
+        val navController = findNavController()
+        if (navController.currentDestination?.id == R.id.interactionFragment) return
+
+        val navOptions = androidx.navigation.NavOptions.Builder()
+            .setLaunchSingleTop(true)
+            .build()
+
+        if (navController.currentDestination?.getAction(R.id.action_to_interaction) != null) {
+            navController.navigate(R.id.action_to_interaction, null, navOptions)
+        } else {
+            navController.navigate(R.id.interactionFragment, null, navOptions)
+        }
     }
 
     private fun setupBackPressHandler() {
@@ -190,19 +198,14 @@ class MainFragment : Fragment() {
             override fun handleOnBackPressed() {
                 val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
 
-                when {
-                    drawerLayout.isDrawerOpen(GravityCompat.START) -> {
-                        drawerLayout.closeDrawer(GravityCompat.START)
-                    }
-
-                    else -> {
-                        moveAppToBackground()
-                    }
+                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                } else {
+                    requireActivity().moveTaskToBack(true)
                 }
             }
         }
 
-        // Add the callback to the activity's back press dispatcher
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 

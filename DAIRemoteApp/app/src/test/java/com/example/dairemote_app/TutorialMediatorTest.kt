@@ -27,62 +27,58 @@ internal class TutorialMediatorTest {
         tutorialMediator = null
     }
 
-    @get:Test
-    val instance: Unit
-        get() {
-            val instance1 = GetInstance(mockBuilder)
-            val instance2 = GetInstance(mockBuilder)
+    @Test
+    fun instance() {
+        val instance1 = GetInstance(mockBuilder)
+        val instance2 = GetInstance(mockBuilder)
 
-            Assertions.assertNotNull(instance1)
-            Assertions.assertSame(instance1, instance2)
-        }
+        Assertions.assertNotNull(instance1)
+        Assertions.assertSame(instance1, instance2)
+    }
 
-    @get:Test
-    val builder: Unit
-        get() {
-            val result = tutorialMediator!!.getBuilder()
-            Assertions.assertNotNull(result)
-            Assertions.assertSame(mockBuilder, result)
-        }
+    @Test
+    fun builder() {
+        val result = tutorialMediator!!.getBuilder()
+        Assertions.assertNotNull(result)
+        Assertions.assertSame(mockBuilder, result)
+    }
 
 
-    @get:Test
-    val tutorialOn: Unit
-        get() {
-            tutorialMediator!!.tutorialOn = true
-            Assertions.assertTrue(tutorialMediator!!.tutorialOn, "Tutorial is on")
+    @Test
+    fun tutorialOn() {
+        tutorialMediator!!.tutorialOn = true
+        Assertions.assertTrue(tutorialMediator!!.tutorialOn, "Tutorial is on")
 
-            tutorialMediator!!.tutorialOn = false
-            Assertions.assertFalse(tutorialMediator!!.tutorialOn)
-        }
+        tutorialMediator!!.tutorialOn = false
+        Assertions.assertFalse(tutorialMediator!!.tutorialOn)
+    }
 
-    @get:Test
-    val currentStep: Unit
-        get() {
-            tutorialMediator!!.currentStep = 0
-            Assertions.assertEquals(0, tutorialMediator!!.currentStep)
+    @Test
+    fun currentStep() {
+        tutorialMediator!!.currentStep = 0
+        Assertions.assertEquals(0, tutorialMediator!!.currentStep)
 
-            tutorialMediator!!.currentStep = 1
-            Assertions.assertEquals(1, tutorialMediator!!.currentStep)
+        tutorialMediator!!.currentStep = 1
+        Assertions.assertEquals(1, tutorialMediator!!.currentStep)
 
-            tutorialMediator!!.currentStep = 2
-            Assertions.assertEquals(2, tutorialMediator!!.currentStep)
+        tutorialMediator!!.currentStep = 2
+        Assertions.assertEquals(2, tutorialMediator!!.currentStep)
 
-            tutorialMediator!!.currentStep = 3
-            Assertions.assertEquals(3, tutorialMediator!!.currentStep)
+        tutorialMediator!!.currentStep = 3
+        Assertions.assertEquals(3, tutorialMediator!!.currentStep)
 
-            tutorialMediator!!.currentStep = 4
-            Assertions.assertEquals(4, tutorialMediator!!.currentStep)
+        tutorialMediator!!.currentStep = 4
+        Assertions.assertEquals(4, tutorialMediator!!.currentStep)
 
-            tutorialMediator!!.currentStep = 5
-            Assertions.assertEquals(5, tutorialMediator!!.currentStep)
+        tutorialMediator!!.currentStep = 5
+        Assertions.assertEquals(5, tutorialMediator!!.currentStep)
 
-            tutorialMediator!!.currentStep = 6
-            Assertions.assertEquals(6, tutorialMediator!!.currentStep)
+        tutorialMediator!!.currentStep = 6
+        Assertions.assertEquals(6, tutorialMediator!!.currentStep)
 
-            tutorialMediator!!.currentStep = 7
-            Assertions.assertEquals(7, tutorialMediator!!.currentStep)
-        }
+        tutorialMediator!!.currentStep = 7
+        Assertions.assertEquals(7, tutorialMediator!!.currentStep)
+    }
 
     @Test
     fun setServersPage() {

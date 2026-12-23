@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -23,7 +22,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-<!--    Touchpad and Keyboard Toolbar UI    -->
+    <!--    Touchpad and Keyboard Toolbar UI    -->
     <FrameLayout
         android:id="@+id/touchpadFrame"
         android:layout_width="match_parent"
@@ -286,7 +285,7 @@
         </androidx.constraintlayout.widget.ConstraintLayout>
     </FrameLayout>
 
-<!--    Audio UI    -->
+    <!--    Audio UI    -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/audio_control_panel"
         android:layout_width="match_parent"
@@ -441,7 +440,7 @@
 
     </androidx.recyclerview.widget.RecyclerView>
 
-<!--    Display UI  -->
+    <!--    Display UI  -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/display_recyclerview"
         android:layout_width="0dp"
@@ -454,7 +453,7 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
-<!--    Shortcuts UI    -->
+    <!--    Shortcuts UI    -->
     <GridLayout
         android:id="@+id/InteractionShortcuts"
         android:layerType="hardware"
@@ -505,7 +504,7 @@
             android:src="@drawable/keyboard_light_icon" />
     </GridLayout>
 
-<!--    Onscreen Text UI    -->
+    <!--    Onscreen Text UI    -->
     <com.example.dairemote_app.utils.BackspaceEditText
         android:id="@+id/editText"
         android:layout_width="match_parent"
