@@ -9,52 +9,37 @@ class MouseManager
     {
         LeftDown = 0x00000002,
         LeftUp = 0x00000004,
-        MiddleDown = 0x00000020,
-        MiddleUp = 0x00000040,
-        Move = 0x00000001,
-        Absolute = 0x00008000,
         RightDown = 0x00000008,
         RightUp = 0x00000010,
+        MiddleDown = 0x00000020,
+        MiddleUp = 0x00000040,
         Wheel = 0x00000800
     }
 
-    [DllImport("user32.dll", EntryPoint = "SetCursorPos")]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MousePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
     private static extern bool SetCursorPos(int x, int y);
 
     [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorPos(out MousePoint lpMousePoint);
+    private static extern bool GetCursorPos(out MousePoint point);
 
     [DllImport("user32.dll")]
     private static extern void mouse_event(int dwFlags, int dx, int dy, int dwData, int dwExtraInfo);
 
-    public static void SetCursorPosition(int x, int y)
+    public static void MoveBy(int dx, int dy)
     {
-        _ = SetCursorPos(x, y);
+        if ((dx != 0 || dy != 0) && GetCursorPos(out MousePoint point))
+        {
+            _ = SetCursorPos(point.X + dx, point.Y + dy);
+        }
     }
 
-    public static void SetCursorPosition(MousePoint point)
-    {
-        _ = SetCursorPos(point.X, point.Y);
-    }
-
-    public static MousePoint GetCursorPosition()
-    {
-        _ = GetCursorPos(out MousePoint cursorPos);
-        return cursorPos;
-    }
-
-    public static void MouseEvent(MouseEventFlags value, int data = 0)
-    {
-        MousePoint position = GetCursorPosition();
-        mouse_event((int)value, position.X, position.Y, data, 0);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MousePoint(int x, int y)
-    {
-        public int X = x;
-        public int Y = y;
-    }
+    // Button and wheel events act at the current cursor position.
+    public static void MouseEvent(MouseEventFlags flags, int data = 0) => mouse_event((int)flags, 0, 0, data, 0);
 }

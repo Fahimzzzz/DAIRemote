@@ -2,181 +2,62 @@
 
 namespace UDPServerManager;
 
-public class DeviceHistoryManager
+// Stores the allowed and blocked devices as JSON files.
+public class DeviceHistoryManager(string? folderPath = null)
 {
-    private string GetFilePath(string fileName)
-    {
-        string folderPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAIRemote");
+    private const string AllowedFile = "deviceHistory.json";
+    private const string BlockedFile = "blockedDevices.json";
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-        if (!Directory.Exists(folderPath))
-        {
-            _ = Directory.CreateDirectory(folderPath);
-        }
+    private readonly string folder = folderPath
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAIRemote");
 
-        string filePath = Path.Combine(folderPath, fileName);
+    public record DeviceHistoryEntry(string DeviceName, string IpAddress, DateTime Timestamp);
 
-        if (!File.Exists(filePath))
-        {
-            // Create an empty JSON file with an empty array
-            File.WriteAllText(filePath, "[]");
-        }
+    public bool SearchDeviceHistory(string ipAddress) => Contains(AllowedFile, ipAddress);
 
-        return filePath;
-    }
+    public bool IsDeviceBlocked(string ipAddress) => Contains(BlockedFile, ipAddress);
 
-    public class DeviceHistoryEntry
-    {
-        public string DeviceName { get; set; }
-        public string IpAddress { get; set; }
-        public DateTime Timestamp { get; set; }
-    }
-
-    public void SaveDeviceHistory(string ipAddress, string deviceName = "")
-    {
-        // Ensure the directory exists
-        string filePath = GetFilePath("deviceHistory.json");
-
-        DeviceHistoryEntry ipData = new()
-        {
-            DeviceName = deviceName,
-            IpAddress = ipAddress,
-            Timestamp = DateTime.Now
-        };
-
-        // Read the existing JSON file if it exists
-        List<DeviceHistoryEntry> ipList = [];
-        if (File.Exists(filePath))
-        {
-            string existingData = File.ReadAllText(filePath);
-
-            // Check if the file is empty
-            if (string.IsNullOrWhiteSpace(existingData))
-            {
-                // Write an empty list to the file if it's empty
-                File.WriteAllText(filePath, "[]");
-            }
-            else
-            {
-                ipList = JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(existingData);
-            }
-        }
-
-        // Check if the IP already exists in the list
-        if (!ipList.Any(entry => entry.IpAddress == ipAddress))
-        {
-            // Add the new IP to the list
-            ipList.Add(ipData);
-
-            // Write the updated list to the JSON file
-            string jsonData = JsonSerializer.Serialize(ipList, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(filePath, jsonData);
-        }
-
-    }
-
-    public bool SearchDeviceHistory(string ipAddress)
-    {
-        string historyFilePath = GetFilePath("deviceHistory.json");
-
-        string existingData = File.ReadAllText(historyFilePath);
-        if (!string.IsNullOrWhiteSpace(existingData))
-        {
-            List<DeviceHistoryEntry> ipList = JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(existingData);
-
-            // Check if any entry in the list has the same IP address
-            foreach (DeviceHistoryEntry entry in ipList)
-            {
-                if (entry.IpAddress == ipAddress)
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
+    public void SaveDeviceHistory(string ipAddress, string deviceName = "") => Add(AllowedFile, ipAddress, deviceName);
 
     public void BlockDevice(string ipAddress, string deviceName = "")
     {
-        // Remove from allowed devices if present
-        RemoveDeviceFromHistory(ipAddress);
+        // Block first, so that a failure never leaves the device only removed.
+        Add(BlockedFile, ipAddress, deviceName);
 
-        // Add to blocked devices list
-        string filePath = GetFilePath("blockedDevices.json");
-
-        DeviceHistoryEntry blockedDevice = new()
+        var allowed = Load(AllowedFile);
+        if (allowed.RemoveAll(e => e.IpAddress == ipAddress) > 0)
         {
-            DeviceName = deviceName,
-            IpAddress = ipAddress,
-            Timestamp = DateTime.Now
-        };
-
-        List<DeviceHistoryEntry> blockedList = [];
-        if (File.Exists(filePath))
-        {
-            string existingData = File.ReadAllText(filePath);
-            if (!string.IsNullOrWhiteSpace(existingData))
-            {
-                blockedList = JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(existingData);
-            }
-        }
-
-        if (!blockedList.Any(entry => entry.IpAddress == ipAddress))
-        {
-            blockedList.Add(blockedDevice);
-            string jsonData = JsonSerializer.Serialize(blockedList, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(filePath, jsonData);
+            Save(AllowedFile, allowed);
         }
     }
 
-    public bool IsDeviceBlocked(string ipAddress)
+    private bool Contains(string file, string ipAddress) => Load(file).Exists(e => e.IpAddress == ipAddress);
+
+    private void Add(string file, string ipAddress, string deviceName)
     {
-        string blockedFilePath = GetFilePath("blockedDevices.json");
-
-        if (File.Exists(blockedFilePath))
+        var entries = Load(file);
+        if (!entries.Exists(e => e.IpAddress == ipAddress))
         {
-            string existingData = File.ReadAllText(blockedFilePath);
-            if (!string.IsNullOrWhiteSpace(existingData))
-            {
-                List<DeviceHistoryEntry> blockedList = JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(existingData);
-                return blockedList.Any(entry => entry.IpAddress == ipAddress);
-            }
-        }
-        return false;
-    }
-
-    public void RemoveDeviceFromHistory(string ipAddress)
-    {
-        string filePath = GetFilePath("deviceHistory.json");
-
-        if (File.Exists(filePath))
-        {
-            string existingData = File.ReadAllText(filePath);
-            if (!string.IsNullOrWhiteSpace(existingData))
-            {
-                List<DeviceHistoryEntry> ipList = JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(existingData);
-                ipList.RemoveAll(entry => entry.IpAddress == ipAddress);
-
-                string jsonData = JsonSerializer.Serialize(ipList, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(filePath, jsonData);
-            }
+            entries.Add(new DeviceHistoryEntry(deviceName, ipAddress, DateTime.Now));
+            Save(file, entries);
         }
     }
 
-    public void UnblockDevice(string ipAddress)
+    // Corrupt JSON throws, so a damaged blocklist never allows a blocked device.
+    private List<DeviceHistoryEntry> Load(string file)
     {
-        string filePath = GetFilePath("blockedDevices.json");
+        string path = Path.Combine(folder, file);
+        string json = File.Exists(path) ? File.ReadAllText(path) : "";
+        return string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(json) ?? [];
+    }
 
-        if (File.Exists(filePath))
-        {
-            string existingData = File.ReadAllText(filePath);
-            if (!string.IsNullOrWhiteSpace(existingData))
-            {
-                List<DeviceHistoryEntry> blockedList = JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(existingData);
-                blockedList.RemoveAll(entry => entry.IpAddress == ipAddress);
-
-                string jsonData = JsonSerializer.Serialize(blockedList, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(filePath, jsonData);
-            }
-        }
+    // Write a temporary file, then replace, so that a crash cannot truncate the list.
+    private void Save(string file, List<DeviceHistoryEntry> entries)
+    {
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, file);
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(entries, JsonOptions));
+        File.Move(path + ".tmp", path, overwrite: true);
     }
 }
