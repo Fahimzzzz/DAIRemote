@@ -1,6 +1,6 @@
 ﻿namespace DAIRemote;
 
-partial class HotkeyManager
+partial class HotkeyInputDialog
 {
     /// <summary>
     /// Required designer variable.
@@ -99,7 +99,7 @@ partial class HotkeyManager
         this.HotkeyFormCancelBtn.Text = "Cancel";
         this.HotkeyFormCancelBtn.UseVisualStyleBackColor = true;
         // 
-        // HotkeyManager
+        // HotkeyInputDialog
         // 
         this.AutoScaleDimensions = new SizeF(96F, 96F);
         this.AutoScaleMode = AutoScaleMode.Dpi;
@@ -110,7 +110,7 @@ partial class HotkeyManager
         this.FormBorderStyle = FormBorderStyle.FixedSingle;
         this.MaximizeBox = false;
         this.MinimumSize = new Size(265, 74);
-        this.Name = "HotkeyManager";
+        this.Name = "HotkeyInputDialog";
         this.ShowIcon = false;
         this.ShowInTaskbar = false;
         this.SizeGripStyle = SizeGripStyle.Hide;
@@ -127,6 +127,6 @@ partial class HotkeyManager
     private TextBox HotkeyInputBox;
     private TableLayoutPanel HotkeyFormBtnPanel;
     private Button HotkeyFormClearBtn;
-    public Button HotkeyFormOkBtn;
-    public Button HotkeyFormCancelBtn;
+    private Button HotkeyFormOkBtn;
+    private Button HotkeyFormCancelBtn;
 }

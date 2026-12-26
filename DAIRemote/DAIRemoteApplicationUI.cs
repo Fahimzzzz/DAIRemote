@@ -8,7 +8,10 @@ namespace DAIRemote;
 
 public partial class DAIRemoteApplicationUI : Form
 {
-    private readonly TrayIconManager trayIconManager;
+    private const string StartupKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+    private const string AppName = "DAIRemote";
+
+    private readonly SystemTray trayIconManager;
     private Form profileDialog;
     private Form audioDialog;
     private ListBox profileListBox;
@@ -33,38 +36,54 @@ public partial class DAIRemoteApplicationUI : Form
         InitializeComponent();
 
         this.Icon = Properties.Resources.DAIRemoteLogoIcon;
-        trayIconManager = new TrayIconManager(this);
+        trayIconManager = new SystemTray(this);
 
-        this.WindowState = FormWindowState.Minimized;
         this.FormClosing += DAIRemoteApplicationUI_FormClosing;
         this.StartPosition = FormStartPosition.CenterScreen;
 
         SetStartupStatus();   // Checks onStartup default value to set
         InitializeDisplayProfilesLayouts(); // Initialize load and delete display profile flow layouts
-        InitializeDisplayProfilesList();    // Initialize the form & listbox used for showing display profiles list
-        InitializeAudioDevicesList();
+        (profileDialog, profileListBox) = CreateListDialog("Display Profiles", "Select Profile", "Please select a profile.");
+        (audioDialog, audioListBox) = CreateListDialog("Audio Devices", "Select Device", "Please select a new default audio device.");
 
         // Listen for display profile changes
         DisplayProfileWatcher.Initialize(DisplayConfig.GetDisplayProfilesDirectory());
         DisplayProfileWatcher.ProfileChanged += OnProfilesChanged;
-
-        // Hide the form initially
-        this.Hide();
     }
+
+    private bool startHidden = true;
+
+    // Start in the tray without ever showing a minimized window.
+    protected override void SetVisibleCore(bool value)
+    {
+        if (startHidden)
+        {
+            startHidden = false;
+            if (!IsHandleCreated) CreateHandle();
+            value = false;
+        }
+        base.SetVisibleCore(value);
+    }
+
+    // Runs when the window is first shown. Displays may have changed since startup.
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        CenterToScreen();
+    }
+
+    public void ShowFromTray() => trayIconManager.ShowWindow();
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
 
-        _ = Task.Run(() => this.Invoke((MethodInvoker)(() => InitializeAudioDropDown())));
+        _ = BeginInvoke((MethodInvoker)InitializeAudioDropDown);
     }
 
     private void OnProfilesChanged(object sender, FileSystemEventArgs e)
     {
-        _ = this.BeginInvoke((MethodInvoker)delegate
-        {
-            InitializeDisplayProfilesLayouts();
-        });
+        _ = this.BeginInvoke((MethodInvoker)InitializeDisplayProfilesLayouts);
     }
 
     private void InitializeDisplayProfilesLayouts()
@@ -73,135 +92,96 @@ public partial class DAIRemoteApplicationUI : Form
 
         foreach (string profile in DisplayConfig.GetDisplayProfiles())
         {
-            // Panel to represent a profile tile
-            Panel profileTile = new()
-            {
-                Width = 100,
-                Height = 100,
-                BackgroundImage = Properties.Resources.Monitor,
-                BackgroundImageLayout = ImageLayout.Center,
-                Tag = profile
-            };
-
-            // Setting default click action for the panel (Load Profile)
-            profileTile.Click += LoadProfileButton_Click;
-
-            // Border color using a Paint event
-            profileTile.Paint += (sender, e) => ControlPaint.DrawBorder(
-                    e.Graphics,
-                    profileTile.ClientRectangle,
-                    Color.LightSlateGray,  // Border color
-                    ButtonBorderStyle.Solid);
-
-            // Label for the profile name
-            Label profileNameLabel = new()
-            {
-                Text = Path.GetFileNameWithoutExtension(profile),
-                AutoSize = false,
-                TextAlign = ContentAlignment.TopCenter,
-                BackColor = Color.Transparent,
-                Font = new Font(FontFamily.GenericSansSerif, 10, FontStyle.Bold),
-                Width = 90,
-                Height = 85,
-                Top = 15,
-                Left = (100 - 90) / 2, // Center horizontally within the panel
-                Tag = profile
-            };
-            profileNameLabel.Click += LoadProfileButton_Click;
-
-            // Create a button for additional options
-            Button optionsButton = new()
-            {
-                Text = "⋮",
-                Width = 22,
-                Height = 22,
-                BackColor = Color.DarkGray,
-                ForeColor = Color.White,
-                Tag = profile,
-                Top = 78,
-                Left = 78
-            };
-
-            // Add options menu on button click
-            optionsButton.Click += (sender, e) => ShowProfileOptionsMenu(sender);
-
-            // Add components to the profile tile
-            profileTile.Controls.Add(optionsButton);
-            profileTile.Controls.Add(profileNameLabel);
-
-            // Add the tile to the layout
-            DisplayLoadProfilesLayout.Controls.Add(profileTile);
+            DisplayLoadProfilesLayout.Controls.Add(CreateProfileTile(profile));
         }
     }
 
-    private void ShowProfileOptionsMenu(object sender)
+    // Panel to represent a profile tile
+    private Panel CreateProfileTile(string profile)
     {
-        Button optionsButton = sender as Button;
+        Panel profileTile = new()
+        {
+            Width = 100,
+            Height = 100,
+            BackgroundImage = Properties.Resources.Monitor,
+            BackgroundImageLayout = ImageLayout.Center
+        };
+
+        // Setting default click action for the panel (Load Profile)
+        profileTile.Click += (s, e) => LoadProfile_Click(profile);
+
+        // Border color using a Paint event
+        profileTile.Paint += (s, e) => ControlPaint.DrawBorder(
+                e.Graphics,
+                profileTile.ClientRectangle,
+                Color.LightSlateGray,  // Border color
+                ButtonBorderStyle.Solid);
+
+        // Label for the profile name
+        Label profileNameLabel = new()
+        {
+            Text = Path.GetFileNameWithoutExtension(profile),
+            AutoSize = false,
+            TextAlign = ContentAlignment.TopCenter,
+            BackColor = Color.Transparent,
+            Font = new Font(FontFamily.GenericSansSerif, 10, FontStyle.Bold),
+            Width = 90,
+            Height = 85,
+            Top = 15,
+            Left = (100 - 90) / 2 // Center horizontally within the panel
+        };
+        profileNameLabel.Click += (s, e) => LoadProfile_Click(profile);
+
+        // Create a button for additional options
+        Button optionsButton = new()
+        {
+            Text = "⋮",
+            Width = 22,
+            Height = 22,
+            BackColor = Color.DarkGray,
+            ForeColor = Color.White,
+            Top = 78,
+            Left = 78
+        };
+        optionsButton.Click += (s, e) => ShowProfileOptionsMenu(optionsButton, profile);
+
+        profileTile.Controls.Add(optionsButton);
+        profileTile.Controls.Add(profileNameLabel);
+        return profileTile;
+    }
+
+    private void ShowProfileOptionsMenu(Control anchor, string profile)
+    {
         ContextMenuStrip optionsMenu = new();
 
-        // Add Rename option
-        ToolStripMenuItem renameItem = new("Rename");
-        renameItem.Click += (s, e) => RenameProfileButton_Click(optionsButton, e);
-
-        // Add Set Hotkey option
-        ToolStripMenuItem setHotkeyItem = new("Set Hotkey");
-        setHotkeyItem.Click += (s, e) => SetHotkeyProfileButton_Click(optionsButton, e);
-
-        // Add Set Default Audio Device option
-        ToolStripMenuItem setDefaultAudioDevice = new("Set Audio");
-        setDefaultAudioDevice.Click += (s, e) => SetDefaultAudioDevice_Click(optionsButton, e);
-
-        // Add Save option
-        ToolStripMenuItem saveItem = new("Overwrite");
-        saveItem.Click += (s, e) => SaveProfileButton_Click(optionsButton, e);
-
-        // Add Delete option
-        ToolStripMenuItem deleteItem = new("Delete");
-        deleteItem.Click += (s, e) => DeleteProfileButton_Click(optionsButton, e);
-
-        // Add options to the context menu
-        _ = optionsMenu.Items.Add(renameItem);
-        _ = optionsMenu.Items.Add(setHotkeyItem);
-        _ = optionsMenu.Items.Add(setDefaultAudioDevice);
-        _ = optionsMenu.Items.Add(saveItem);
-        _ = optionsMenu.Items.Add(deleteItem);
+        _ = optionsMenu.Items.Add("Rename", null, (s, e) => RenameProfile(profile));
+        _ = optionsMenu.Items.Add("Set Hotkey", null, (s, e) => SetProfileHotkey(Path.GetFileNameWithoutExtension(profile), profile));
+        _ = optionsMenu.Items.Add("Set Audio", null, (s, e) => ShowAudioDevicesList(profile));
+        _ = optionsMenu.Items.Add("Overwrite", null, (s, e) => DisplayConfig.SaveDisplaySettings(profile));
+        _ = optionsMenu.Items.Add("Delete", null, (s, e) => DisplayConfig.DeleteDisplaySettings(profile));
 
         // Show the menu at the button's location
-        optionsMenu.Show(optionsButton, new Point(0, optionsButton.Height));
+        optionsMenu.Show(anchor, new Point(0, anchor.Height));
     }
 
-    private void LoadProfileButton_Click(object sender, EventArgs e)
+    // Named to avoid a clash with the LoadProfile text box in the designer file.
+    private static void LoadProfile_Click(string profilePath)
     {
-        // Tag from either a Panel or Label
-        var control = sender as Control;
-        string profilePath = control?.Tag?.ToString();
-
-        if (!string.IsNullOrEmpty(profilePath))
-        {
-            _ = DisplayConfig.SetDisplaySettings(profilePath);
-        }
+        _ = DisplayConfig.SetDisplaySettings(profilePath);
     }
 
-    private void RenameProfileButton_Click(object sender, EventArgs e)
+    private void RenameProfile(string profilePath)
     {
-        string profilePath = ((sender as Button)?.Tag ?? (sender as Panel)?.Tag).ToString();
-
         trayIconManager.ShowInputDialog(
             "Rename Profile",
             "Please enter the new profile name:",
             "New name for profile here",
-            userInput =>
-            {
-                _ = DisplayConfig.RenameDisplayProfile(profilePath, userInput);
-            }
-        );
+            userInput => _ = DisplayConfig.RenameDisplayProfile(profilePath, userInput));
     }
 
-    // Set hotkey tooltip function
-    private void SetHotkeyProfileButton_Click(object sender, EventArgs e)
+    private void SetProfileHotkey(string name, string profilePath)
     {
-        string profilePath = ((sender as Button)?.Tag ?? (sender as Panel)?.Tag).ToString();
-        trayIconManager.GetHotkeyManager().ShowHotkeyInput(Path.GetFileNameWithoutExtension(profilePath), () => DisplayConfig.SetDisplaySettings(profilePath));
+        trayIconManager.GetHotkeyManager().ShowHotkeyInput(name, () => DisplayConfig.SetDisplaySettings(profilePath));
         trayIconManager.RefreshSystemTray();
     }
 
@@ -211,45 +191,31 @@ public partial class DAIRemoteApplicationUI : Form
         string fileName = ShowDisplayProfilesList(DisplayConfig.GetDisplayProfilesDirectory());
         if (!string.IsNullOrEmpty(fileName))
         {
-            trayIconManager.GetHotkeyManager().ShowHotkeyInput(fileName, () => DisplayConfig.SetDisplaySettings(DisplayConfig.GetFullDisplayProfilePath(fileName)));
-            trayIconManager.RefreshSystemTray();
+            SetProfileHotkey(fileName, DisplayConfig.GetFullDisplayProfilePath(fileName));
         }
-    }
-
-    private void SetDefaultAudioDevice_Click(object sender, EventArgs e)
-    {
-        ShowAudioDevicesList(((sender as Button)?.Tag ?? (sender as Panel)?.Tag).ToString());
-    }
-
-    private void SaveProfileButton_Click(object sender, EventArgs e)
-    {
-        string profilePath = ((sender as Button)?.Tag ?? (sender as Panel)?.Tag).ToString();
-        _ = DisplayConfig.SaveDisplaySettings(profilePath);
-    }
-
-    private void DeleteProfileButton_Click(object sender, EventArgs e)
-    {
-        string profilePath = ((sender as Button)?.Tag ?? (sender as Panel)?.Tag).ToString();
-        _ = DisplayConfig.DeleteDisplaySettings(profilePath);
     }
 
     private void DAIRemoteApplicationUI_FormClosing(object sender, FormClosingEventArgs e)
     {
         if (e.CloseReason == CloseReason.UserClosing)
         {
-            this.Hide();
-            trayIconManager.minimized = true;
+            HideToTray();
             e.Cancel = true;
         }
+    }
+
+    private void HideToTray()
+    {
+        this.Hide();
+        this.ShowInTaskbar = false;
+        trayIconManager.minimized = true;
     }
 
     private void InitializeAudioDropDown()
     {
         this.audioManager = AudioManager.AudioDeviceManager.GetInstance();
 
-        AudioComboBox.SelectedIndexChanged += this.AudioComboBox_SelectedIndexChanged;
-        this.Controls.Add(AudioComboBox);
-
+        // SelectedIndexChanged is already wired in the designer file.
         audioManager.AudioDevicesUpdated += OnAudioDevicesUpdated;
         PopulateAudioComboBox(audioManager.ActiveDeviceNames);
     }
@@ -262,21 +228,13 @@ public partial class DAIRemoteApplicationUI : Form
     private void PopulateAudioComboBox(IReadOnlyList<string> audioDevices)
     {
         AudioComboBox.Items.Clear();
-        string defaultAudioDevice = audioManager.DefaultDeviceName;
-        int defaultIndex = -1;
+        AudioComboBox.Items.AddRange(audioDevices.Cast<object>().ToArray());
 
-        for (int i = 0; i < audioDevices.Count; i++)
+        string? defaultDevice = audioManager.DefaultDeviceName;
+        if (defaultDevice != null)
         {
-            _ = AudioComboBox.Items.Add(audioDevices[i]);
-            if (audioDevices[i] == defaultAudioDevice)
-            {
-                defaultIndex = i;
-            }
-        }
-
-        if (defaultIndex != -1)
-        {
-            AudioComboBox.SelectedIndex = defaultIndex;
+            // -1 leaves the selection empty, as after Clear().
+            AudioComboBox.SelectedIndex = AudioComboBox.Items.IndexOf(defaultDevice);
         }
     }
 
@@ -291,32 +249,27 @@ public partial class DAIRemoteApplicationUI : Form
     private void BtnAddDisplayConfig_Click(object sender, EventArgs e)
     {
         trayIconManager.SaveNewProfile(DisplayConfig.GetDisplayProfilesDirectory());
-        DisplayLoadProfilesLayout.Controls.Clear();
         InitializeDisplayProfilesLayouts();
     }
 
     private void CheckBoxStartup_CheckedChanged(object sender, EventArgs e)
     {
-        string startupKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-        string appName = "DAIRemote";
-        string appPath = Application.ExecutablePath;
-
         if (checkBoxStartup.Checked)
         {
-            AddToStartup(startupKey, appName, appPath);
+            AddToStartup();
         }
         else
         {
-            RemoveFromStartup(startupKey, appName);
+            RemoveFromStartup();
         }
     }
 
-    private static void AddToStartup(string startupKey, string appName, string appPath)
+    private static void AddToStartup()
     {
         try
         {
-            using RegistryKey key = Registry.CurrentUser.OpenSubKey(startupKey, true);
-            key.SetValue(appName, $"\"{appPath}\"");
+            using RegistryKey key = Registry.CurrentUser.OpenSubKey(StartupKey, true);
+            key.SetValue(AppName, $"\"{Application.ExecutablePath}\"");
         }
         catch (Exception)
         {
@@ -324,15 +277,12 @@ public partial class DAIRemoteApplicationUI : Form
         }
     }
 
-    private static void RemoveFromStartup(string startupKey, string appName)
+    private static void RemoveFromStartup()
     {
         try
         {
-            using RegistryKey key = Registry.CurrentUser.OpenSubKey(startupKey, true);
-            if (key.GetValue(appName) != null)
-            {
-                key.DeleteValue(appName);
-            }
+            using RegistryKey key = Registry.CurrentUser.OpenSubKey(StartupKey, true);
+            key.DeleteValue(AppName, throwOnMissingValue: false);
         }
         catch (Exception)
         {
@@ -340,15 +290,10 @@ public partial class DAIRemoteApplicationUI : Form
         }
     }
 
-    private static bool IsAppInStartup()
-    {
-        using RegistryKey key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", false);
-        return key.GetValue("DAIRemote") != null;
-    }
-
     private void SetStartupStatus()
     {
-        checkBoxStartup.Checked = IsAppInStartup();
+        using RegistryKey key = Registry.CurrentUser.OpenSubKey(StartupKey, false);
+        checkBoxStartup.Checked = key.GetValue(AppName) != null;
     }
 
     private void BtnCycleAudioOutputs_Click(object sender, EventArgs e)
@@ -362,24 +307,25 @@ public partial class DAIRemoteApplicationUI : Form
         trayIconManager.RefreshSystemTray();
     }
 
-    private void InitializeDisplayProfilesList()
+    // A reusable list picker. The button closes it with DialogResult.OK.
+    private static (Form Dialog, ListBox List) CreateListDialog(string title, string buttonText, string emptyMessage)
     {
-        profileDialog = new()
+        Form dialog = new()
         {
-            Text = "Display Profiles",
+            Text = title,
             Size = new Size(400, 300),
             StartPosition = FormStartPosition.CenterScreen
         };
 
-        profileListBox = new()
+        ListBox listBox = new()
         {
             Dock = DockStyle.Fill
         };
-        profileDialog.Controls.Add(profileListBox);
+        dialog.Controls.Add(listBox);
 
-        System.Windows.Forms.Button actionButton = new()
+        Button actionButton = new()
         {
-            Text = "Select Profile",
+            Text = buttonText,
             Dock = DockStyle.Bottom,
             Height = 50,
             FlatStyle = FlatStyle.Flat,
@@ -387,50 +333,17 @@ public partial class DAIRemoteApplicationUI : Form
 
         actionButton.Click += (s, e) =>
         {
-            if (profileListBox.SelectedItem == null)
+            if (listBox.SelectedItem == null)
             {
-                _ = MessageBox.Show("Please select a profile.");
+                _ = MessageBox.Show(emptyMessage);
                 return;
             }
-            profileDialog.Close();
+            dialog.DialogResult = DialogResult.OK;
+            dialog.Close();
         };
-        profileDialog.Controls.Add(actionButton);
-    }
+        dialog.Controls.Add(actionButton);
 
-    private void InitializeAudioDevicesList()
-    {
-        audioDialog = new()
-        {
-            Text = "Audio Devices",
-            Size = new Size(400, 300),
-            StartPosition = FormStartPosition.CenterScreen
-        };
-
-        audioListBox = new()
-        {
-            Dock = DockStyle.Fill
-        };
-        audioDialog.Controls.Add(audioListBox);
-
-        System.Windows.Forms.Button actionButton = new()
-        {
-            Text = "Select Device",
-            Dock = DockStyle.Bottom,
-            Height = 50,
-            FlatStyle = FlatStyle.Flat,
-        };
-
-        actionButton.Click += (s, e) =>
-        {
-            if (audioListBox.SelectedItem == null)
-            {
-                _ = MessageBox.Show("Please select a new default audio device.");
-                return;
-            }
-            audioDialog.DialogResult = DialogResult.OK;
-            audioDialog.Close();
-        };
-        audioDialog.Controls.Add(actionButton);
+        return (dialog, listBox);
     }
 
     private string ShowDisplayProfilesList(string folderPath)
@@ -465,11 +378,7 @@ public partial class DAIRemoteApplicationUI : Form
         // Set the current default device as selected if it exists in the list
         if (!string.IsNullOrEmpty(currentDefaultDevice))
         {
-            int index = audioListBox.Items.Cast<string>().ToList().IndexOf(currentDefaultDevice);
-            if (index >= 0)
-            {
-                audioListBox.SelectedIndex = index;
-            }
+            audioListBox.SelectedIndex = audioListBox.Items.IndexOf(currentDefaultDevice);
         }
 
         // Show dialog and check result
@@ -487,8 +396,7 @@ public partial class DAIRemoteApplicationUI : Form
     {
         if (FormWindowState.Minimized == this.WindowState)
         {
-            this.Hide();
-            trayIconManager.minimized = true;
+            HideToTray();
         }
     }
 }

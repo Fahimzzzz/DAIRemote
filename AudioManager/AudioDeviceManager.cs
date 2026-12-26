@@ -1,5 +1,8 @@
-﻿namespace AudioManager;
+﻿using System.Runtime.Versioning;
 
+namespace AudioManager;
+
+[SupportedOSPlatform("windows")]
 public sealed class AudioDeviceManager : IDisposable
 {
     private static AudioDeviceManager? instance;
@@ -8,7 +11,7 @@ public sealed class AudioDeviceManager : IDisposable
     private readonly object gate = new();
     private readonly IAudioBackend backend;
     private IReadOnlyList<AudioDevice> devices = [];
-    private Guid? defaultId;
+    private string? defaultId;
     private bool disposed;
 
     /// <summary>Fires on a background or caller thread. UI subscribers must marshal.</summary>
@@ -16,14 +19,14 @@ public sealed class AudioDeviceManager : IDisposable
 
     public AudioDeviceManager(IAudioBackend backend)
     {
-        this.backend = backend;
-        backend.DevicesChanged += RefreshAudioDeviceSubscriptions;
+        this.backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        this.backend.DevicesChanged += RefreshAudioDeviceSubscriptions;
         RefreshAudioDeviceSubscriptions();
     }
 
     public static AudioDeviceManager GetInstance() =>
         LazyInitializer.EnsureInitialized(ref instance, ref instanceLock,
-            () => new AudioDeviceManager(new CoreAudioBackend()));
+            () => new AudioDeviceManager(new NAudioBackend()));
 
     public IReadOnlyList<string> ActiveDeviceNames
     {
@@ -57,16 +60,21 @@ public sealed class AudioDeviceManager : IDisposable
     public void SetDefaultAudioDevice(string deviceName)
     {
         AudioDevice? match;
-        lock (gate) match = devices.FirstOrDefault(d => d.Name == deviceName);
+        lock (gate)
+        {
+            if (disposed) return;
+            match = devices.FirstOrDefault(d => d.Name == deviceName);
+        }
+
         if (match is not null) SwitchTo(match.Id);
     }
 
     public void CycleAudioDevice()
     {
-        Guid next;
+        string next;
         lock (gate)
         {
-            if (devices.Count <= 1) return;
+            if (disposed || devices.Count <= 1) return;
             var current = devices.ToList().FindIndex(d => d.Id == defaultId);
             next = devices[(current + 1) % devices.Count].Id; // Unknown default (-1) selects the first.
         }
@@ -75,11 +83,11 @@ public sealed class AudioDeviceManager : IDisposable
     }
 
     // Call the hardware outside the lock, because it can raise DevicesChanged.
-    private void SwitchTo(Guid id)
+    private void SwitchTo(string id)
     {
         lock (gate)
         {
-            if (disposed || id == defaultId) return;
+            if (disposed || string.IsNullOrWhiteSpace(id) || id == defaultId) return;
         }
 
         backend.SetDefault(id);

@@ -4,18 +4,23 @@ using System.Text.Json;
 
 namespace DAIRemote;
 
-public partial class HotkeyManager : Form
+// Owns the hotkey settings, registrations and callbacks.
+public class HotkeyManager : IDisposable
 {
+    // Modifier keys
+    internal const uint MOD_ALT = 0x0001;
+    internal const uint MOD_CONTROL = 0x0002;
+    internal const uint MOD_SHIFT = 0x0004;
+
     private readonly AudioManager.AudioDeviceManager audioManager = AudioManager.AudioDeviceManager.GetInstance();
     public Dictionary<string, HotkeyConfig> hotkeyConfigs;
     private readonly string ConfigFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAIRemote/hotkeys.json");
-    private uint modifiers = 0;
-    private uint keyCode = 0;
-    private string action;
+
+    private readonly HotkeyWindow window;
 
     public HotkeyManager()
     {
-        InitializeComponent();
+        window = new HotkeyWindow(OnHotkeyPressed);
         LoadHotkeyConfigs();
     }
 
@@ -25,24 +30,27 @@ public partial class HotkeyManager : Form
     [DllImport("user32.dll")]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
+    private static int HotkeyId(string action) => action.GetHashCode();
+
+    private void Register(HotkeyConfig config) =>
+        _ = RegisterHotKey(window.Handle, HotkeyId(config.Action), config.Modifiers, config.Key);
+
+    private void Unregister(HotkeyConfig config) =>
+        _ = UnregisterHotKey(window.Handle, HotkeyId(config.Action));
+
     private void UnregisterHotkey(string action)
     {
-        if (hotkeyConfigs.TryGetValue(action, out HotkeyConfig? value))
+        if (hotkeyConfigs.TryGetValue(action, out HotkeyConfig? config))
         {
-            UnregisterHotKey(this.Handle, value.Action.GetHashCode());
+            Unregister(config);
             hotkeyConfigs.Remove(action);
             SaveHotkeyConfigs();
         }
     }
 
-    // Modifier keys
-    private const uint MOD_ALT = 0x0001;
-    private const uint MOD_CONTROL = 0x0002;
-    private const uint MOD_SHIFT = 0x0004;
-
     public string GetHotkeyText(HotkeyConfig config)
     {
-        List<string> keys = new List<string>();
+        List<string> keys = [];
         if ((config.Modifiers & MOD_CONTROL) != 0) keys.Add("CTRL");
         if ((config.Modifiers & MOD_ALT) != 0) keys.Add("ALT");
         if ((config.Modifiers & MOD_SHIFT) != 0) keys.Add("SHIFT");
@@ -52,20 +60,19 @@ public partial class HotkeyManager : Form
 
     public void LoadHotkeyConfigs()
     {
-        if (File.Exists(ConfigFilePath))
-        {
-            using FileStream fs = File.OpenRead(ConfigFilePath);
-            hotkeyConfigs = JsonSerializer.Deserialize<Dictionary<string, HotkeyConfig>>(fs) ?? [];
-        }
-        else
+        if (!File.Exists(ConfigFilePath))
         {
             hotkeyConfigs = [];
+            return;
         }
+
+        using FileStream fs = File.OpenRead(ConfigFilePath);
+        hotkeyConfigs = JsonSerializer.Deserialize<Dictionary<string, HotkeyConfig>>(fs) ?? [];
     }
 
     private void SaveHotkeyConfigs()
     {
-        File.WriteAllText(ConfigFilePath, System.Text.Json.JsonSerializer.Serialize(hotkeyConfigs));
+        File.WriteAllText(ConfigFilePath, JsonSerializer.Serialize(hotkeyConfigs));
     }
 
     public void InitializeHotkeys()
@@ -78,7 +85,7 @@ public partial class HotkeyManager : Form
     {
         foreach (var config in hotkeyConfigs.Values)
         {
-            _ = RegisterHotKey(this.Handle, config.Action.GetHashCode(), config.Modifiers, config.Key);
+            Register(config);
         }
     }
 
@@ -86,7 +93,7 @@ public partial class HotkeyManager : Form
     {
         foreach (var config in hotkeyConfigs.Values)
         {
-            _ = UnregisterHotKey(this.Handle, config.Action.GetHashCode());
+            Unregister(config);
         }
     }
 
@@ -95,91 +102,44 @@ public partial class HotkeyManager : Form
         // Register Display Callbacks
         foreach (string profile in DisplayConfig.GetDisplayProfiles())
         {
-            string fileName = Path.GetFileNameWithoutExtension(profile);
-            if (hotkeyConfigs.TryGetValue(fileName, out HotkeyConfig? display))
-            {
-                display.Callback = () => DisplayConfig.SetDisplaySettings(profile);
-            }
+            SetCallback(Path.GetFileNameWithoutExtension(profile), () => DisplayConfig.SetDisplaySettings(profile));
         }
 
         // Register Audio Cycling Callback
-        if (hotkeyConfigs.TryGetValue("Audio Cycling", out HotkeyConfig? audioCycling))
-        {
-            audioCycling.Callback = audioManager.CycleAudioDevice;
-        }
+        SetCallback("Audio Cycling", audioManager.CycleAudioDevice);
 
         // Register Audio Callbacks
-        foreach (string audioDeviceName in audioManager.ActiveDeviceNames)
+        foreach (string device in audioManager.ActiveDeviceNames)
         {
-            if (hotkeyConfigs.TryGetValue(audioDeviceName, out HotkeyConfig? audioDevices))
-            {
-                audioDevices.Callback = () => audioManager.SetDefaultAudioDevice(audioDeviceName);
-            }
+            SetCallback(device, () => audioManager.SetDefaultAudioDevice(device));
+        }
+    }
+
+    private void SetCallback(string action, Action callback)
+    {
+        if (hotkeyConfigs.TryGetValue(action, out HotkeyConfig? config))
+        {
+            config.Callback = callback;
         }
     }
 
     public void ShowHotkeyInput(string action, Action functionAction)
     {
-        HotkeyManager HotkeyInputForm = new()
-        {
-            action = action,
-            Text = $"Set Hotkey for {action}"
-        };
+        string current = hotkeyConfigs.TryGetValue(action, out HotkeyConfig? config) ? GetHotkeyText(config) : "";
 
-        if (hotkeyConfigs.ContainsKey(action))
-        {
-            HotkeyInputForm.HotkeyInputBox.Text = GetHotkeyText(hotkeyConfigs[action]);
-        }
+        using HotkeyInputDialog dialog = new(action, current);
+        dialog.Cleared += () => UnregisterHotkey(action);
 
-        HotkeyInputForm.HotkeyInputBox.KeyDown += (s, e) =>
+        if (dialog.ShowDialog() == DialogResult.OK && dialog.KeyCode != 0)
         {
-            HotkeyInputForm.modifiers = 0;
-            if (e.Control) HotkeyInputForm.modifiers |= MOD_CONTROL;
-            if (e.Alt) HotkeyInputForm.modifiers |= MOD_ALT;
-            if (e.Shift) HotkeyInputForm.modifiers |= MOD_SHIFT;
-            HotkeyInputForm.keyCode = (uint)e.KeyCode;
-
-            // Display the combination in the input box
-            HotkeyInputForm.HotkeyInputBox.Text = $"{(e.Control ? "Ctrl+" : "")}{(e.Alt ? "Alt+" : "")}{(e.Shift ? "Shift+" : "")}{e.KeyCode}";
-        };
-
-        HotkeyInputForm.HotkeyFormOkBtn.Click += (sender, e) =>
-        {
-            if (HotkeyInputForm.keyCode != 0)
+            RegisterNewHotkey(action, new HotkeyConfig
             {
-                HotkeyConfig config = new()
-                {
-                    Action = action,
-                    Modifiers = HotkeyInputForm.modifiers,
-                    Key = HotkeyInputForm.keyCode,
-                    Callback = functionAction
-                };
-
-                RegisterNewHotkey(action, config);
-            }
-        };
-
-        HotkeyInputForm.HotkeyFormClearBtn.Click += (sender, e) =>
-        {
-            HotkeyInputForm.HotkeyInputBox.Text = "Cleared";
-            HotkeyInputForm.modifiers = 0;
-            HotkeyInputForm.keyCode = 0;
-
-            UnregisterHotkey(action);
-        };
-
-        HotkeyInputForm.HotkeyFormCancelBtn.Click += (sender, e) =>
-        {
-            HotkeyInputForm.Close();
-        };
-
-        // Set the OK button as the action for Enter key
-        HotkeyInputForm.AcceptButton = HotkeyInputForm.HotkeyFormOkBtn;
-
-        // Set the Cancel button as the action for Esc key
-        HotkeyInputForm.CancelButton = HotkeyInputForm.HotkeyFormCancelBtn;
-
-        _ = HotkeyInputForm.ShowDialog();
+                Action = action,
+                Modifiers = dialog.Modifiers,
+                Key = dialog.KeyCode,
+                Callback = functionAction
+            });
+        }
     }
 
     private void RegisterNewHotkey(string action, HotkeyConfig newConfig)
@@ -187,22 +147,15 @@ public partial class HotkeyManager : Form
         UnregisterHotkey(action);
         hotkeyConfigs[action] = newConfig;
         SaveHotkeyConfigs();
-        _ = RegisterHotKey(this.Handle, action.GetHashCode(), newConfig.Modifiers, newConfig.Key);
+        Register(newConfig);
     }
 
-    protected override void WndProc(ref Message m)
-    {
-        const int WM_HOTKEY = 0x0312;
-        if (m.Msg == WM_HOTKEY)
-        {
-            int id = m.WParam.ToInt32();
-            var hotkey = hotkeyConfigs.Values.FirstOrDefault(h => h.Action.GetHashCode() == id);
+    private void OnHotkeyPressed(int id) =>
+        hotkeyConfigs.Values.FirstOrDefault(h => HotkeyId(h.Action) == id)?.Callback?.Invoke();
 
-            if (hotkey?.Callback != null)
-            {
-                hotkey.Callback();          // Execute the function
-            }
-        }
-        base.WndProc(ref m);
+    public void Dispose()
+    {
+        UnregisterHotkeys();
+        window.DestroyHandle();
     }
 }

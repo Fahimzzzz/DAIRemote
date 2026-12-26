@@ -2,17 +2,17 @@
 
 namespace DAIRemote.Tests;
 
-public class AudioDeviceManagerTests
+public sealed class AudioDeviceManagerTests : IDisposable
 {
     private sealed class FakeBackend : IAudioBackend
     {
-        public List<AudioDevice> Devices = [new(Guid.NewGuid(), "A"), new(Guid.NewGuid(), "B")];
+        public List<AudioDevice> Devices = [new("dev-a", "A"), new("dev-b", "B")];
         public event Action? DevicesChanged;
-        public Guid? DefaultDeviceId { get; set; }
+        public string? DefaultDeviceId { get; set; }
         public double Volume { get; set; }
         public bool IsMuted { get; set; }
         public IReadOnlyList<AudioDevice> GetActiveDevices() => Devices.ToList();
-        public void SetDefault(Guid id) { DefaultDeviceId = id; Raise(); }
+        public void SetDefault(string id) { DefaultDeviceId = id; Raise(); }
         public void Raise() => DevicesChanged?.Invoke();
         public void Dispose() { }
     }
@@ -69,4 +69,6 @@ public class AudioDeviceManagerTests
         Assert.Null(manager.DefaultDeviceName);
         manager.CycleAudioDevice();
     }
+
+    public void Dispose() => manager.Dispose();
 }

@@ -44,8 +44,8 @@ namespace DAIRemote.Tests
             RunOnSta(() =>
             {
                 using var form = new Form();
-                var manager = new TrayIconManager(form);
-                var notifyIconField = typeof(TrayIconManager).GetField(
+                var manager = new SystemTray(form);
+                var notifyIconField = typeof(SystemTray).GetField(
                     "trayIcon",
                     BindingFlags.NonPublic | BindingFlags.Instance);
                 Assert.NotNull(notifyIconField);
@@ -65,8 +65,8 @@ namespace DAIRemote.Tests
             RunOnSta(() =>
             {
                 using var form = new Form();
-                var manager = new TrayIconManager(form);
-                var notifyIconField = typeof(TrayIconManager).GetField(
+                var manager = new SystemTray(form);
+                var notifyIconField = typeof(SystemTray).GetField(
                     "trayIcon",
                     BindingFlags.NonPublic | BindingFlags.Instance);
                 Assert.NotNull(notifyIconField);
@@ -86,7 +86,7 @@ namespace DAIRemote.Tests
             RunOnSta(() =>
             {
                 using var form = new Form();
-                var manager = new TrayIconManager(form);
+                var manager = new SystemTray(form);
                 Assert.NotNull(manager);
             });
         }
@@ -98,9 +98,9 @@ namespace DAIRemote.Tests
             {
                 using var form = new Form();
                 using var trayMenu = new ContextMenuStrip();
-                var manager = new TrayIconManager(form);
+                var manager = new SystemTray(form);
 
-                var populateTrayMenuMethod = typeof(TrayIconManager).GetMethod(
+                var populateTrayMenuMethod = typeof(SystemTray).GetMethod(
                     "PopulateTrayMenu",
                     BindingFlags.NonPublic | BindingFlags.Instance);
                 Assert.NotNull(populateTrayMenuMethod);
@@ -116,7 +116,7 @@ namespace DAIRemote.Tests
             RunOnSta(() =>
             {
                 using var form = new Form();
-                var manager = new TrayIconManager(form);
+                var manager = new SystemTray(form);
 
                 var method = manager.GetType().GetMethod("ShowIcon");
                 Assert.NotNull(method);
@@ -129,7 +129,7 @@ namespace DAIRemote.Tests
             RunOnSta(() =>
             {
                 using var form = new Form { WindowState = FormWindowState.Minimized };
-                var manager = new TrayIconManager(form);
+                var manager = new SystemTray(form);
 
                 manager.OnShow(this, EventArgs.Empty);
 
