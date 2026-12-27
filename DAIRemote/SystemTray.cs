@@ -1,4 +1,5 @@
-﻿using DisplayProfileManager;
+using System.Text;
+using DisplayProfileManager;
 
 namespace DAIRemote;
 
@@ -10,6 +11,10 @@ public class SystemTray
     private readonly HotkeyManager hotkeyManager;
     private readonly AudioManager.AudioDeviceManager audioManager;
     public bool minimized = true;
+    // Signature of the state the live tray menu currently renders.
+    private string? renderedSignature;
+
+    private static readonly Font MenuFontValue = new("Segoe UI Variable", 9, FontStyle.Regular);
 
     private readonly Image aboutIcon;
     private readonly Image deleteProfileIcon;
@@ -80,7 +85,7 @@ public class SystemTray
         {
             ForeColor = Color.Black,
             ShowImageMargin = true,
-            Font = MenuFont(),
+            Font = MenuFontValue,
             AutoSize = true,
         };
 
@@ -112,16 +117,19 @@ public class SystemTray
     {
         _ = form.BeginInvoke((System.Windows.Forms.MethodInvoker)delegate
         {
+            if (renderedSignature == MenuSignature(DisplayConfig.GetDisplayProfiles(), audioManager.ActiveDeviceNames))
+            {
+                return;
+            }
+
             PopulateTrayMenu(trayMenu);
         });
     }
 
-    private static Font MenuFont() => new("Segoe UI Variable", 9, FontStyle.Regular);
-
     // Styles a disabled, grey caption.
     private static T Header<T>(T item) where T : ToolStripItem
     {
-        item.Font = MenuFont();
+        item.Font = MenuFontValue;
         item.ForeColor = Color.Gray;
         item.Enabled = false;
         return item;
@@ -143,7 +151,9 @@ public class SystemTray
 
     private void PopulateTrayMenu(ContextMenuStrip menu)
     {
-        menu.Items.Clear();
+        var profiles = DisplayConfig.GetDisplayProfiles();
+        var deviceNames = audioManager.ActiveDeviceNames;
+        var topLevel = new List<ToolStripItem>(profiles.Length + 13);
 
         // Create the save, delete, sethotkey submenus
         ToolStripMenuItem saveMenu = new("Save Profile", saveProfileIcon);
@@ -162,38 +172,68 @@ public class SystemTray
         _ = hotkeyMenu.DropDownItems.Add(Header(new ToolStripMenuItem("Set Hotkeys")));
         _ = hotkeyMenu.DropDownItems.Add(new ToolStripSeparator());
         _ = hotkeyMenu.DropDownItems.Add(HotkeyItem("Audio Cycling", audioCyclingIcon, audioManager.CycleAudioDevice));
-        foreach (string device in audioManager.ActiveDeviceNames)
+        foreach (string device in deviceNames)
         {
             _ = hotkeyMenu.DropDownItems.Add(HotkeyItem(device, audioIcon, () => audioManager.SetDefaultAudioDevice(device)));
         }
         // Separate audio hotkeys from display hotkeys
         _ = hotkeyMenu.DropDownItems.Add(new ToolStripSeparator());
 
-        _ = menu.Items.Add(Header(new ToolStripLabel("Loaded Profiles")));
-        _ = menu.Items.Add(new ToolStripSeparator());
+        topLevel.Add(Header(new ToolStripLabel("Loaded Profiles")));
+        topLevel.Add(new ToolStripSeparator());
 
         // Add each profile to the load, save, delete, and sethotkey menus
-        foreach (string profile in DisplayConfig.GetDisplayProfiles())
+        foreach (string profile in profiles)
         {
             string name = Path.GetFileNameWithoutExtension(profile);
-            _ = menu.Items.Add(new ToolStripMenuItem(name, monitorIcon, (sender, e) => DisplayConfig.SetDisplaySettings(profile)));
+            topLevel.Add(new ToolStripMenuItem(name, monitorIcon, (sender, e) => DisplayConfig.SetDisplaySettings(profile)));
             _ = saveMenu.DropDownItems.Add(new ToolStripMenuItem(name, monitorIcon, (sender, e) => SaveProfile(profile)));
             _ = deleteMenu.DropDownItems.Add(new ToolStripMenuItem(name, monitorIcon, (sender, e) => DeleteProfile(profile)));
             _ = hotkeyMenu.DropDownItems.Add(HotkeyItem(name, monitorIcon, () => DisplayConfig.SetDisplaySettings(profile)));
         }
 
-        _ = menu.Items.Add(new ToolStripSeparator());
-        _ = menu.Items.Add(saveMenu);
-        _ = menu.Items.Add(deleteMenu);
-        _ = menu.Items.Add(hotkeyMenu);
+        topLevel.Add(new ToolStripSeparator());
+        topLevel.Add(saveMenu);
+        topLevel.Add(deleteMenu);
+        topLevel.Add(hotkeyMenu);
 
-        _ = menu.Items.Add(new ToolStripSeparator());
+        topLevel.Add(new ToolStripSeparator());
         // For devices added after application initialization
-        _ = menu.Items.Add(new ToolStripMenuItem("Refresh Audio Devices", audioIcon, RefreshAudioDevices));
-        _ = menu.Items.Add(new ToolStripSeparator());
-        _ = menu.Items.Add(new ToolStripMenuItem("About", aboutIcon, OnAboutClick));
-        _ = menu.Items.Add(new ToolStripMenuItem("Restart Application", restartIcon, RestartApplication));
-        _ = menu.Items.Add(new ToolStripMenuItem("Exit", exitIcon, OnExit));
+        topLevel.Add(new ToolStripMenuItem("Refresh Audio Devices", audioIcon, RefreshAudioDevices));
+        topLevel.Add(new ToolStripSeparator());
+        topLevel.Add(new ToolStripMenuItem("About", aboutIcon, OnAboutClick));
+        topLevel.Add(new ToolStripMenuItem("Restart Application", restartIcon, RestartApplication));
+        topLevel.Add(new ToolStripMenuItem("Exit", exitIcon, OnExit));
+
+        menu.Items.Clear();
+        menu.Items.AddRange(topLevel.ToArray());
+
+        if (ReferenceEquals(menu, trayMenu))
+        {
+            renderedSignature = MenuSignature(profiles, deviceNames);
+        }
+    }
+
+    // The menu is a pure function of profile names, device names and hotkey labels,
+    // so a watcher event that changes none of them needs no rebuild.
+    private string MenuSignature(string[] profiles, IReadOnlyList<string> deviceNames)
+    {
+        var signature = new StringBuilder();
+        foreach (var profile in profiles)
+        {
+            signature.Append(profile).Append('\n');
+        }
+        signature.Append('\n');
+        foreach (var device in deviceNames)
+        {
+            signature.Append(device).Append('\n');
+        }
+        signature.Append('\n');
+        foreach (var (action, config) in hotkeyManager.hotkeyConfigs)
+        {
+            signature.Append(action).Append('=').Append(hotkeyManager.GetHotkeyText(config)).Append('\n');
+        }
+        return signature.ToString();
     }
 
     public void ShowInputDialog(
