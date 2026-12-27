@@ -3,7 +3,7 @@ import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     alias(libs.plugins.android.application)
-    id("de.mannodermaus.android-junit5") version "1.11.2.0"
+    id("de.mannodermaus.android-junit5") version "2.0.2"
     alias(libs.plugins.kotlin.android)
 }
 
@@ -60,12 +60,10 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.lifecycle.livedata.ktx)
 
-    testImplementation(libs.junit)
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.mockito.core)
     testImplementation("org.mockito:mockito-junit-jupiter:5.18.0")
     testRuntimeOnly(libs.junit.platform.launcher)
-    testRuntimeOnly(libs.junit.vintage.engine)
     mockitoAgent(libs.mockito.core) { isTransitive = false }
 
     androidTestImplementation(libs.ext.junit)

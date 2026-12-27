@@ -5,13 +5,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
-import androidx.navigation.fragment.findNavController
 import com.example.dairemote_app.R
 import com.example.dairemote_app.utils.SharedPrefsHelper
+import com.example.dairemote_app.utils.handleBackPress
+import com.example.dairemote_app.utils.returnToMain
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
@@ -39,7 +37,7 @@ class SettingsFragment : Fragment() {
         private const val DEFAULT_HEARTBEAT_INTERVAL = 5000L
         private const val DEFAULT_HEARTBEAT_TIMEOUT = 1000
         private const val DEFAULT_MAX_MISSED_HEARTBEATS = 3
-        private const val DEFAULT_AUTO_CONNECT = false
+        private const val DEFAULT_AUTO_CONNECT = true
     }
 
     override fun onCreateView(
@@ -57,7 +55,7 @@ class SettingsFragment : Fragment() {
         initializeViews(view)
         loadSavedSettings()
         setupClickListeners()
-        setupBackPressHandler()
+        handleBackPress { returnToMain() }
     }
 
     private fun initializeViews(view: View) {
@@ -70,30 +68,15 @@ class SettingsFragment : Fragment() {
     }
 
     private fun loadSavedSettings() {
-        // Load auto connect setting
         switchAutoConnect.isChecked = sharedPreferences.getAutoConnectionSetting()
-
-        // Load heartbeat interval
-        val heartbeatInterval = sharedPreferences.getHeartbeatInterval()
-        etHeartbeatInterval.setText(heartbeatInterval.toString())
-
-        // Load heartbeat timeout
-        val heartbeatTimeout = sharedPreferences.getHeartbeatTimeout()
-        etHeartbeatTimeout.setText(heartbeatTimeout.toString())
-
-        // Load max missed heartbeats
-        val maxMissedHeartbeats = sharedPreferences.getMaxMissedHeartbeats()
-        etMaxMissedHeartbeats.setText(maxMissedHeartbeats.toString())
+        etHeartbeatInterval.setText(sharedPreferences.getHeartbeatInterval().toString())
+        etHeartbeatTimeout.setText(sharedPreferences.getHeartbeatTimeout().toString())
+        etMaxMissedHeartbeats.setText(sharedPreferences.getMaxMissedHeartbeats().toString())
     }
 
     private fun setupClickListeners() {
-        btnSaveSettings.setOnClickListener {
-            saveSettings()
-        }
-
-        btnResetDefaults.setOnClickListener {
-            resetToDefaults()
-        }
+        btnSaveSettings.setOnClickListener { saveSettings() }
+        btnResetDefaults.setOnClickListener { resetToDefaults() }
     }
 
     private fun saveSettings() {
@@ -144,23 +127,5 @@ class SettingsFragment : Fragment() {
 
     private fun showError(message: String) {
         Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
-    }
-
-    private fun setupBackPressHandler() {
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
-
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    drawerLayout.closeDrawer(GravityCompat.START)
-                } else {
-                    if (!findNavController().popBackStack(R.id.mainFragment, false)) {
-                        findNavController().navigate(R.id.mainFragment)
-                    }
-                }
-            }
-        }
-
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 }

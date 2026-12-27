@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.dairemote_app.HostSearchCallback
 import com.example.dairemote_app.utils.ConnectionManager
+import com.example.dairemote_app.utils.HostDiscovery
+import com.example.dairemote_app.utils.HostResponseParser
 import com.example.dairemote_app.utils.SharedPrefsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -17,13 +19,10 @@ class ConnectionViewModel : ViewModel() {
     private val _connectionState = MutableLiveData<Boolean>()
     val connectionState: LiveData<Boolean> = _connectionState
 
-    // Instance of ConnectionManager
-    private var _connectionManager: ConnectionManager? = null
-    var connectionManager: ConnectionManager?
-        get() = _connectionManager
-        set(value) {
-            _connectionManager = value
-        }
+    var connectionManager: ConnectionManager? = null
+
+    private val _reconnecting = MutableLiveData<Boolean>()
+    val reconnecting: LiveData<Boolean> = _reconnecting
 
     private val _displayProfiles = MutableLiveData<Result<List<String>>>()
     val displayProfiles: LiveData<Result<List<String>>> = _displayProfiles
@@ -44,6 +43,11 @@ class ConnectionViewModel : ViewModel() {
         _connectionState.value = isConnected
     }
 
+    // postValue, because these are called from background threads too
+    fun markConnected() = _connectionState.postValue(true)
+
+    fun setReconnecting(active: Boolean) = _reconnecting.postValue(active)
+
     fun getSavedHost(context: Context): String? {
         return SharedPrefsHelper(context).getLastConnectedHost()
     }
@@ -61,7 +65,8 @@ class ConnectionViewModel : ViewModel() {
             } catch (e: Exception) {
                 false
             }
-            if (!sentSuccessfully) {
+            // Input made while reconnecting is dropped, not treated as a lost connection
+            if (!sentSuccessfully && _reconnecting.value != true) {
                 withContext(Dispatchers.Main) {
                     updateConnectionState(false)
                 }
@@ -72,10 +77,13 @@ class ConnectionViewModel : ViewModel() {
 
     suspend fun tryReconnect(): Boolean = withContext(Dispatchers.IO) {
         val manager = connectionManager ?: return@withContext false
+        setReconnecting(true)
         try {
-            manager.initializeConnection()
+            manager.reconnect()
         } catch (e: Exception) {
             false
+        } finally {
+            setReconnecting(false)
         }
     }
 
@@ -85,7 +93,7 @@ class ConnectionViewModel : ViewModel() {
 
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                ConnectionManager.hostSearchInBackground(object : HostSearchCallback {
+                HostDiscovery.search(message, object : HostSearchCallback {
                     override fun onHostFound(serverIps: List<String>) {
                         result.postValue(HostSearchResult.Success(serverIps.distinct()))
                     }
@@ -93,7 +101,7 @@ class ConnectionViewModel : ViewModel() {
                     override fun onError(error: String) {
                         result.postValue(HostSearchResult.Error(error))
                     }
-                }, message)
+                })
             }
         }
 
@@ -111,7 +119,7 @@ class ConnectionViewModel : ViewModel() {
 
                 if (success == true) {
                     val response = connectionManager?.getHostAudioList().orEmpty()
-                    parseAndUpdateAudioState(response)
+                    HostResponseParser.parseAudioState(response)?.let { _audioState.value = it }
                 } else {
                     _audioState.value = _audioState.value?.copy(
                         error = "Connection lost",
@@ -138,7 +146,7 @@ class ConnectionViewModel : ViewModel() {
 
                 if (success == true) {
                     val response = connectionManager?.getHostDisplayProfilesList().orEmpty()
-                    _displayProfiles.value = parseDisplayProfiles(response)
+                    _displayProfiles.value = HostResponseParser.parseDisplayProfiles(response)
                 } else {
                     _displayProfiles.value = Result.error("Connection lost")
                 }
@@ -148,48 +156,8 @@ class ConnectionViewModel : ViewModel() {
         }
     }
 
-    private fun parseAndUpdateAudioState(response: String) {
-        if (!response.startsWith("AudioDevices: ")) return
-
-        val parts = response.split("|")
-        if (parts.size < 4) return
-
-        val devices = parts[0].substring("AudioDevices: ".length)
-            .split(",")
-            .filter { it.isNotBlank() }
-
-        val volume = parts[1].substring("Volume: ".length).toIntOrNull() ?: 100
-        val defaultDevice = parts[2].substring("DefaultAudioDevice: ".length)
-        val isMuted = parts[3].substring("Mute: ".length).equals("true", ignoreCase = true)
-
-        _audioState.value = AudioState(
-            devices = devices.ifEmpty { listOf("No audio devices") },
-            defaultDevice = defaultDevice,
-            currentVolume = volume,
-            isMuted = isMuted,
-            isLoading = false
-        )
-    }
-
-    private fun parseDisplayProfiles(response: String): Result<List<String>> {
-        return if (response.startsWith("DisplayProfiles: ")) {
-            val profiles = response.substring("DisplayProfiles: ".length)
-                .split(",")
-                .filter { it.isNotBlank() }
-
-            if (profiles.isEmpty()) {
-                Result.success(listOf("No display profiles"))
-            } else {
-                Result.success(profiles)
-            }
-        } else {
-            Result.error("Invalid response format")
-        }
-    }
-
     // Cleanup
     override fun onCleared() {
-        super.onCleared()
         connectionManager?.shutdown()
         updateConnectionState(false)
     }

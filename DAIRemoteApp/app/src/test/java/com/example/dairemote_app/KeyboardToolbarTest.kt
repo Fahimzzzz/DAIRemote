@@ -12,10 +12,14 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
 import org.mockito.Mockito
 import org.mockito.Mockito.`when`
 import org.mockito.MockitoAnnotations
+import java.util.stream.Stream
 
 internal class KeyboardToolbarTest {
     private var result = false
@@ -162,22 +166,15 @@ internal class KeyboardToolbarTest {
         )
     }
 
-    @Test
-    fun testAllModifierKeys_ProduceExpectedPrefixes() {
-        // Alt -> "%("
-        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.altKey))
-        assertEquals("%(", keyboardToolbar.getKeyCombination())
-        keyboardToolbar.resetKeyboardModifiers()
-
-        // Shift -> "+("
-        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.shiftKey))
-        assertEquals("+(", keyboardToolbar.getKeyCombination())
-        keyboardToolbar.resetKeyboardModifiers()
-
-        // Win -> "WIN("
-        assertTrue(keyboardToolbar.keyboardToolbarModifier(R.id.winKey))
-        assertEquals("WIN(", keyboardToolbar.getKeyCombination())
-        keyboardToolbar.resetKeyboardModifiers()
+    @ParameterizedTest(name = "{2} -> {1}")
+    @MethodSource("modifierPrefixCases")
+    fun testModifierKeys_ProduceExpectedPrefixes(
+        keyId: Int,
+        expectedPrefix: String,
+        label: String
+    ) {
+        assertTrue(keyboardToolbar.keyboardToolbarModifier(keyId))
+        assertEquals(expectedPrefix, keyboardToolbar.getKeyCombination())
     }
 
     @Test
@@ -210,5 +207,14 @@ internal class KeyboardToolbarTest {
         assertFalse(result)
         assertEquals(0, keyboardToolbar.getParenthesesCount())
         assertEquals("", keyboardToolbar.getKeyCombination())
+    }
+
+    companion object {
+        @JvmStatic
+        fun modifierPrefixCases(): Stream<Arguments> = Stream.of(
+            Arguments.of(R.id.altKey, "%(", "Alt"),
+            Arguments.of(R.id.shiftKey, "+(", "Shift"),
+            Arguments.of(R.id.winKey, "WIN(", "Win")
+        )
     }
 }

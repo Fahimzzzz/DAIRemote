@@ -4,14 +4,11 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.OnBackPressedCallback
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
-import androidx.navigation.fragment.findNavController
-import com.example.dairemote_app.R
 import com.example.dairemote_app.databinding.FragmentAboutBinding
+import com.example.dairemote_app.utils.handleBackPress
+import com.example.dairemote_app.utils.returnToMain
 import com.example.dairemote_app.viewmodels.ConnectionViewModel
 
 class AboutFragment : Fragment() {
@@ -36,24 +33,6 @@ class AboutFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        setupBackPressHandler()
-    }
-
-    private fun setupBackPressHandler() {
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
-
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    drawerLayout.closeDrawer(GravityCompat.START)
-                } else {
-                    if (!findNavController().popBackStack(R.id.mainFragment, false)) {
-                        findNavController().navigate(R.id.mainFragment)
-                    }
-                }
-            }
-        }
-
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
+        handleBackPress { returnToMain() }
     }
 }

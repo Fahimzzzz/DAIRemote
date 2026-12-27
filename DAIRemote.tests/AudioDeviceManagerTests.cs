@@ -70,5 +70,16 @@ public sealed class AudioDeviceManagerTests : IDisposable
         manager.CycleAudioDevice();
     }
 
+    [Fact]
+    public void SetDefaultDevice_WithInvalidName_DoesNotChangeDefault()
+    {
+        var initialDefaultName = manager.DefaultDeviceName;
+        string invalidName = "NonExistentDevice";
+
+        manager.SetDefaultAudioDevice(invalidName);
+
+        Assert.Equal(initialDefaultName, manager.DefaultDeviceName);
+    }
+
     public void Dispose() => manager.Dispose();
 }

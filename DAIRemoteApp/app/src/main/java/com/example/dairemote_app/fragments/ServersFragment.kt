@@ -8,18 +8,17 @@ import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
-import androidx.navigation.fragment.findNavController
 import com.example.dairemote_app.R
 import com.example.dairemote_app.databinding.FragmentServersBinding
 import com.example.dairemote_app.utils.ConnectionManager
 import com.example.dairemote_app.utils.MdnsHostDiscovery
 import com.example.dairemote_app.utils.SharedPrefsHelper
+import com.example.dairemote_app.utils.handleBackPress
+import com.example.dairemote_app.utils.openInteractionPage
+import com.example.dairemote_app.utils.returnToMain
 import com.example.dairemote_app.viewmodels.ConnectionViewModel
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.CoroutineScope
@@ -55,11 +54,10 @@ class ServersFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        // Initialize ViewModel
         viewModel = ViewModelProvider(requireActivity())[ConnectionViewModel::class.java]
         sharedPrefsHelper = SharedPrefsHelper(requireContext())
 
-        setupBackPressHandler()
+        handleBackPress { returnToMain() }
         setupViews()
         setupListeners()
         searchHosts()
@@ -78,7 +76,6 @@ class ServersFragment : Fragment() {
                 val host = getItem(position)
                 val savedHost = sharedPrefsHelper.getLastConnectedHost()
 
-                // Find the star icon in your custom layout
                 val starIcon = view.findViewById<ImageView>(R.id.star_icon)
                 starIcon.visibility = if (host == savedHost) View.VISIBLE else View.GONE
 
@@ -90,9 +87,7 @@ class ServersFragment : Fragment() {
         executor = Executors.newSingleThreadExecutor()
 
         // Setup swipe-to-refresh
-        binding.swipeRefreshLayout.setOnRefreshListener {
-            searchHosts()
-        }
+        binding.swipeRefreshLayout.setOnRefreshListener { searchHosts() }
     }
 
     private fun setupListeners() {
@@ -103,18 +98,13 @@ class ServersFragment : Fragment() {
         // Long press to forget host
         binding.hostList.setOnItemLongClickListener { _, _, position, _ ->
             val host = availableHosts[position]
-            val savedHost = sharedPrefsHelper.getLastConnectedHost()
-
-            if (host == savedHost) {
+            if (host == sharedPrefsHelper.getLastConnectedHost()) {
                 showForgetHostDialog(host)
             }
-
             true
         }
 
-        binding.addServerBtn.setOnClickListener {
-            showAddServerDialog()
-        }
+        binding.addServerBtn.setOnClickListener { showAddServerDialog() }
     }
 
     private fun showForgetHostDialog(host: String) {
@@ -233,22 +223,6 @@ class ServersFragment : Fragment() {
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun initiateInteractionPage() {
-        if (!isAdded) return
-        val navController = findNavController()
-        if (navController.currentDestination?.id == R.id.interactionFragment) return
-
-        val navOptions = androidx.navigation.NavOptions.Builder()
-            .setLaunchSingleTop(true)
-            .build()
-
-        if (navController.currentDestination?.getAction(R.id.action_to_interaction) != null) {
-            navController.navigate(R.id.action_to_interaction, null, navOptions)
-        } else {
-            navController.navigate(R.id.interactionFragment, null, navOptions)
-        }
-    }
-
     private fun priorConnectionEstablishedCheck(host: String): Boolean {
         viewModel.connectionManager?.let { manager ->
             if (manager.getConnectionEstablished()) {
@@ -260,7 +234,7 @@ class ServersFragment : Fragment() {
                     return false // Allow new connection attempt
                 } else {
                     notifyUser("Already connected")
-                    initiateInteractionPage()
+                    openInteractionPage()
                     return true
                 }
             }
@@ -291,7 +265,7 @@ class ServersFragment : Fragment() {
                             sharedPrefsHelper.saveLastConnectedHost(server)
                             adapter.notifyDataSetChanged() // Update star visibility
                             notifyUser("Connected to: $server")
-                            initiateInteractionPage()
+                            openInteractionPage()
                         } else {
                             notifyUser("Connection failed")
                             manager.resetConnectionManager()
@@ -308,24 +282,6 @@ class ServersFragment : Fragment() {
         } else {
             binding.connectionLoading.visibility = View.GONE
         }
-    }
-
-    private fun setupBackPressHandler() {
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
-
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    drawerLayout.closeDrawer(GravityCompat.START)
-                } else {
-                    if (!findNavController().popBackStack(R.id.mainFragment, false)) {
-                        findNavController().navigate(R.id.mainFragment)
-                    }
-                }
-            }
-        }
-
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 
     override fun onDestroyView() {

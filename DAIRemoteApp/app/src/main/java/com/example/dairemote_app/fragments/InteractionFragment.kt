@@ -4,17 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
-import android.os.Build
 import android.os.Bundle
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -27,20 +21,15 @@ import android.widget.SeekBar
 import android.widget.SeekBar.OnSeekBarChangeListener
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
-import androidx.core.view.GravityCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.lifecycleScope
-import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.dairemote_app.R
@@ -49,12 +38,14 @@ import com.example.dairemote_app.utils.AudioRecyclerAdapter
 import com.example.dairemote_app.utils.BackspaceEditText
 import com.example.dairemote_app.utils.ConnectionMonitor
 import com.example.dairemote_app.utils.DisplayProfilesRecyclerAdapter
+import com.example.dairemote_app.utils.Haptics
 import com.example.dairemote_app.utils.KeyboardToolbar
+import com.example.dairemote_app.utils.ReconnectingIndicator
 import com.example.dairemote_app.utils.SharedPrefsHelper
+import com.example.dairemote_app.utils.TouchpadController
+import com.example.dairemote_app.utils.handleBackPress
+import com.example.dairemote_app.utils.returnToMain
 import com.example.dairemote_app.viewmodels.ConnectionViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.net.SocketException
 
 class InteractionFragment : Fragment() {
@@ -63,13 +54,13 @@ class InteractionFragment : Fragment() {
     private lateinit var viewModel: ConnectionViewModel
     private var connectionMonitor: ConnectionMonitor? = null
     private lateinit var sharedPrefsHelper: SharedPrefsHelper
+    private val haptics by lazy { Haptics(requireContext()) }
 
     private lateinit var editText: BackspaceEditText
     private lateinit var interactionsHelpText: TextView
     private lateinit var startTutorial: TextView
     private lateinit var toolbar: KeyboardToolbar
     private var keyboardLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
-    var vibrator: Vibrator? = null
 
     // Audio Control Panel and Host Audio Devices variables
     private lateinit var audioControlPanel: ConstraintLayout
@@ -89,32 +80,11 @@ class InteractionFragment : Fragment() {
     private lateinit var displayProfilesRecyclerAdapter: DisplayProfilesRecyclerAdapter
     private var displayListVisible = false
 
-    // Touch interactions variables
-    private var startX = 0f
-    private var startY = 0f
-    private var x = 0f
-    private var y = 0f
-    private var deltaX = 0f
-    private var deltaY = 0f
-    private var currentX = 0f
-    private var currentY = 0f
-    private var deltaT = 0f
-    private var startTime: Long = 0
-    private val clickThreshold = 125 // Maximum time to register
-    private var rmbDetected = false // Suppress movement during rmb
-    private var scrolling = false // Suppress other inputs during scroll
-    private val mouseSensitivity = 1f
-    private var initialPointerCount = 0
-
+    // Backgrounding only pauses the heartbeat. On return, the heartbeat finds out
+    // whether the host kept the session, and reconnects silently if it did not.
     private val appLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
-            // Fires ONLY when the entire app goes to the background
-            //Log.d("InteractionFrag", "App in background")
-
-            viewModel.updateConnectionState(false)
-            viewModel.connectionManager?.shutdown()
-
-            stopTimestamp = System.currentTimeMillis()
+            connectionMonitor?.shutDownHeartbeat()
         }
     }
 
@@ -123,14 +93,11 @@ class InteractionFragment : Fragment() {
 
         if (!isAdded) return
 
-        if (!findNavController().popBackStack(R.id.mainFragment, false)) {
-            findNavController().navigate(R.id.mainFragment)
-        }
+        returnToMain()
     }
 
     fun messageHost(message: String) {
         if (!viewModel.messageHost(message)) {
-
             connectionLossHandler()
         }
     }
@@ -143,9 +110,8 @@ class InteractionFragment : Fragment() {
         super.onCreate(savedInstanceState)
         viewModel = ViewModelProvider(requireActivity())[ConnectionViewModel::class.java]
 
-        viewModel.connectionManager.let {
-            connectionMonitor = it?.let { it1 -> ConnectionMonitor.getInstance(it1, viewModel) }
-        }
+        connectionMonitor =
+            viewModel.connectionManager?.let { ConnectionMonitor.getInstance(it, viewModel) }
     }
 
     override fun onCreateView(
@@ -180,24 +146,13 @@ class InteractionFragment : Fragment() {
 
         // Display Recycler
         displayRecyclerViewOptions = binding.displayRecyclerview
-
         displayRecyclerViewOptions.setLayoutManager(LinearLayoutManager(requireContext()))
         displayProfilesRecyclerAdapter =
-            DisplayProfilesRecyclerAdapter(
-                ArrayList(),
-                viewModel.connectionManager
-            )
+            DisplayProfilesRecyclerAdapter(ArrayList(), viewModel.connectionManager)
         displayRecyclerViewOptions.setAdapter(displayProfilesRecyclerAdapter)
         sharedPrefsHelper = SharedPrefsHelper(requireContext())
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
-
-        /*        val tutorial = TutorialMediator.GetInstance(AlertDialog.Builder(requireContext()))
-                if (tutorial != null) {
-                    if (tutorial.tutorialOn) {
-                        tutorial.showNextStep()
-                    }
-                }*/
 
         setupViews()
     }
@@ -216,6 +171,9 @@ class InteractionFragment : Fragment() {
         setupDisplayControls()
         setupManualDisconnect()
 
+        val indicator = ReconnectingIndicator(binding.touchpadFrame)
+        viewModel.reconnecting.observe(viewLifecycleOwner) { indicator.show(it) }
+
         viewModel.connectionState.observe(viewLifecycleOwner) { isConnected ->
             if (!isConnected) {
                 notifyUser("Connection lost")
@@ -233,177 +191,25 @@ class InteractionFragment : Fragment() {
         connectionMonitor?.startHeartbeat(delay)
     }
 
+    // Back closes open panels first, then leaves the page
     private fun setupBackPressHandler() {
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
+        handleBackPress {
+            when {
+                audioListVisible -> setAudioListVisible(false)
+                binding.audioControlPanel.isVisible -> binding.audioControlPanel.visibility =
+                    View.GONE
 
-                when {
-                    drawerLayout.isDrawerOpen(GravityCompat.START) -> {
-                        drawerLayout.closeDrawer(GravityCompat.START)
-                    }
-
-                    audioListVisible -> {
-                        binding.audioRecyclerview.visibility = View.GONE
-                        binding.expandArrowup.visibility = View.VISIBLE
-                        binding.expandArrowdown.visibility = View.GONE
-                        audioListVisible = false
-                    }
-
-                    binding.audioControlPanel.isVisible -> {
-                        binding.audioControlPanel.visibility = View.GONE
-                    }
-
-                    displayListVisible -> {
-                        binding.displayRecyclerview.visibility = View.GONE
-                        displayListVisible = false
-                    }
-
-                    binding.editText.visibility != View.VISIBLE -> {
-                        if (!findNavController().popBackStack(R.id.mainFragment, false)) {
-                            findNavController().navigate(R.id.mainFragment)
-                        }
-                    }
-
-                    else -> {
-                        if (!findNavController().popBackStack(R.id.mainFragment, false)) {
-                            findNavController().navigate(R.id.mainFragment)
-                        }
-                    }
-                }
+                displayListVisible -> hideDisplayProfilesList()
+                else -> returnToMain()
             }
         }
-
-        // Add the callback to the activity's back press dispatcher
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupTouchControls() {
-        vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vibratorManager =
-                requireContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-            vibratorManager.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            requireContext().getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-        }
-
-        val gestureDetector =
-            GestureDetector(requireContext(), object : GestureDetector.SimpleOnGestureListener() {
-                override fun onSingleTapUp(e: MotionEvent): Boolean {
-                    messageHost("MOUSE_LMB")
-                    return true
-                }
-
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    messageHost("MOUSE_LMB")
-                    return true
-                }
-
-                override fun onLongPress(e: MotionEvent) {
-                    messageHost("MOUSE_LMB_HOLD")
-                    vibrator?.let { vib ->
-                        if (vib.hasVibrator()) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                vib.vibrate(
-                                    VibrationEffect.createOneShot(
-                                        10,
-                                        VibrationEffect.DEFAULT_AMPLITUDE
-                                    )
-                                )
-                            } else {
-                                @Suppress("DEPRECATION")
-                                vib.vibrate(10)
-                            }
-                        }
-                    }
-                }
-
-                override fun onScroll(
-                    e1: MotionEvent?,
-                    e2: MotionEvent,
-                    distanceX: Float,
-                    distanceY: Float
-                ): Boolean {
-                    if (e2.pointerCount == 2) {
-                        scrolling = true
-                        messageHost("MOUSE_SCROLL $distanceY") // Negative for natural scrolling
-                        return true
-                    }
-                    return false
-                }
-            })
-
-        binding.touchpadFrame.setOnTouchListener { _, event ->
-            gestureDetector.onTouchEvent(event)
-
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = event.x
-                    currentX = startX
-                    startY = event.y
-                    currentY = startY
-                    true
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    x = event.x
-                    y = event.y
-                    deltaX = (x - currentX) * mouseSensitivity
-                    deltaY = (y - currentY) * mouseSensitivity
-                    if (!rmbDetected && !scrolling) {
-                        messageHost("MOUSE_MOVE $deltaX $deltaY")
-                        currentX = x
-                        currentY = y
-                    }
-                    true
-                }
-
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    currentX = event.x
-                    currentY = event.y
-                    startTime = System.currentTimeMillis()
-                    initialPointerCount = event.pointerCount
-                    scrolling = true
-                    rmbDetected = true
-                    true
-                }
-
-                MotionEvent.ACTION_POINTER_UP -> {
-                    deltaT = (System.currentTimeMillis() - startTime).toFloat()
-                    when {
-                        initialPointerCount == 2 && deltaT in 10f..clickThreshold.toFloat() -> {
-                            messageHost("MOUSE_RMB")
-                            initialPointerCount = 0
-                            true
-                        }
-
-                        initialPointerCount == 3 && deltaT in 10f..clickThreshold.toFloat() -> {
-                            messageHost("MOUSE_MMB")
-                            initialPointerCount = 0
-                            true
-                        }
-
-                        event.pointerCount <= 1 -> {
-                            scrolling = false // Reset when a finger is lifted
-                            rmbDetected = false // Reset RMB detection when a finger is lifted
-                            true
-                        }
-
-                        else -> true
-                    }
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    scrolling = false // Reset when all fingers are lifted
-                    rmbDetected = false // Reset when all fingers are lifted
-                    true
-                }
-
-                else -> false
-            }
-        }
+        binding.touchpadFrame.setOnTouchListener(
+            TouchpadController(requireContext(), ::messageHost) { haptics.tick() }
+        )
     }
 
     private fun setupAudioObservers() {
@@ -419,45 +225,31 @@ class InteractionFragment : Fragment() {
 
                 // Update UI with new state
                 audioRecyclerAdapter.updateOptions(it.devices)
-                setAudioDeviceDefault(it.defaultDevice)
+                audioRecyclerAdapter.setSelectedPosition(it.defaultDevice)
 
                 binding.volumeSlider.progress = it.currentVolume
                 binding.audioSliderVolume.text = it.currentVolume.toString()
 
-                val (buttonColor, textColor) = if (it.isMuted) {
-                    R.color.black to R.color.black
-                } else {
-                    R.color.grey to R.color.grey
-                }
-
-                binding.audioTogglemuteButton.setColorFilter(
-                    ContextCompat.getColor(requireContext(), buttonColor)
-                )
-                binding.audioSliderVolume.setTextColor(
-                    ContextCompat.getColor(requireContext(), textColor)
-                )
-
+                showMuteState(it.isMuted)
                 audioMuted = it.isMuted
             }
         }
     }
 
-    private fun requestAudioDevices() {
-        viewModel.requestAudioDevices()
-    }
-
-    private fun setAudioDeviceDefault(defaultDevice: String) {
-        audioRecyclerAdapter.setSelectedPosition(defaultDevice)
+    private fun showMuteState(muted: Boolean) {
+        val color =
+            ContextCompat.getColor(requireContext(), if (muted) R.color.black else R.color.grey)
+        binding.audioTogglemuteButton.setColorFilter(color)
+        binding.audioSliderVolume.setTextColor(color)
     }
 
     private fun setupAudioControls() {
-        // Initialize views using view binding
         binding.audiocycle.setOnClickListener {
             if (audioControlPanel.isGone) {
                 hideDisplayProfilesList()
                 audioControlPanel.visibility = View.VISIBLE
                 try {
-                    requestAudioDevices()
+                    viewModel.requestAudioDevices()
                 } catch (e: SocketException) {
                     throw RuntimeException(e)
                 }
@@ -468,74 +260,29 @@ class InteractionFragment : Fragment() {
 
         // Handle Expand Button Click
         binding.expandAudioButton.setOnClickListener {
-            audioListVisible = !audioListVisible
-            audioRecyclerViewOptions.visibility = if (audioListVisible) View.VISIBLE else View.GONE
-            expandArrowUp.visibility = if (audioListVisible) View.GONE else View.VISIBLE
-            expandArrowDown.visibility = if (audioListVisible) View.VISIBLE else View.GONE
+            setAudioListVisible(!audioListVisible)
         }
 
-        binding.audioPlayPauseButton.setOnClickListener {
-            messageHost("AUDIO TogglePlay")
-        }
-
-        binding.audioPreviousButton.setOnClickListener {
-            messageHost("AUDIO PreviousTrack")
-        }
-
-        binding.audioNextButton.setOnClickListener {
-            messageHost("AUDIO NextTrack")
-        }
+        binding.audioPlayPauseButton.setOnClickListener { messageHost("AUDIO TogglePlay") }
+        binding.audioPreviousButton.setOnClickListener { messageHost("AUDIO PreviousTrack") }
+        binding.audioNextButton.setOnClickListener { messageHost("AUDIO NextTrack") }
 
         binding.audioCycleButton.setOnClickListener {
             messageHost("AUDIO CycleDevices")
-            cycleAudioDevice()
+            audioRecyclerAdapter.cyclePosition()
         }
 
         binding.audioCycleButton.setOnLongClickListener {
             messageHost("AUDIO RefreshDevices")
-
-            vibrator?.let { vib ->
-                if (vib.hasVibrator()) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        vib.vibrate(
-                            VibrationEffect.createOneShot(
-                                10,
-                                VibrationEffect.DEFAULT_AMPLITUDE
-                            )
-                        )
-                    } else {
-                        @Suppress("DEPRECATION")
-                        vib.vibrate(10)
-                    }
-                }
-            }
-
-            requestAudioDevices()
+            haptics.tick()
+            viewModel.requestAudioDevices()
             true
         }
 
         binding.audioTogglemuteButton.setOnClickListener {
             audioMuted = !audioMuted
             messageHost("AUDIO MUTE")
-
-            val (buttonColor, textColor) = if (audioMuted) {
-                R.color.black to R.color.black
-            } else {
-                R.color.grey to R.color.grey
-            }
-
-            binding.audioTogglemuteButton.setColorFilter(
-                ContextCompat.getColor(
-                    requireContext(),
-                    buttonColor
-                )
-            )
-            binding.audioSliderVolume.setTextColor(
-                ContextCompat.getColor(
-                    requireContext(),
-                    textColor
-                )
-            )
+            showMuteState(audioMuted)
         }
 
         binding.volumeSlider.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
@@ -546,18 +293,13 @@ class InteractionFragment : Fragment() {
                 }
             }
 
-            override fun onStartTrackingTouch(seekBar: SeekBar) {
-                // Optional: Add any pre-sliding actions
-            }
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
 
-            override fun onStopTrackingTouch(seekBar: SeekBar) {
-                // Optional: Add any post-sliding actions
-            }
+            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
     }
 
     private fun setupKeyboard() {
-
         editText = binding.editText
 
         editText.apply {
@@ -645,18 +387,13 @@ class InteractionFragment : Fragment() {
             )
         )
 
-        binding.moreOpt.setOnClickListener { //v: View? ->
-            toolbar.keyboardExtraSetRowVisibility(
-                toolbar.nextToolbarPage()
-            )
+        binding.moreOpt.setOnClickListener {
+            toolbar.keyboardExtraSetRowVisibility(toolbar.nextToolbarPage())
         }
 
         // Set up click listeners for all toolbar buttons
-        toolbar.setupButtonClickListeners { view ->
-            extraToolbarOnClick(view)
-        }
+        toolbar.setupButtonClickListeners { view -> extraToolbarOnClick(view) }
 
-        // 2. Keyboard button click handler
         binding.keyboardImgBtn.setOnClickListener {
             hideAudioControlPanel()
             hideDisplayProfilesList()
@@ -678,9 +415,7 @@ class InteractionFragment : Fragment() {
             val screenHeight = binding.root.rootView.height
             val keypadHeight = screenHeight - rect.bottom
 
-            val keyboardVisible = keypadHeight > screenHeight * 0.15
-
-            if (keyboardVisible) {
+            if (keypadHeight > screenHeight * 0.15) {
                 toolbar.toggleKeyboardToolbar(true)
                 toolbar.getKeyboardTextView().visibility = View.VISIBLE
             } else {
@@ -691,7 +426,6 @@ class InteractionFragment : Fragment() {
             }
         }
 
-        // Add the listener
         binding.root.viewTreeObserver.addOnGlobalLayoutListener(keyboardLayoutListener)
     }
 
@@ -705,69 +439,23 @@ class InteractionFragment : Fragment() {
             connectionLossHandler()
         }
 
+        // Stays on this page while the desktop restarts
         binding.disconnectHost.setOnLongClickListener {
             if (viewModel.connectionManager?.getConnectionEstablished() == true) {
-                messageHost("RestartApplication")
-
-                vibrator?.let { vib ->
-                    if (vib.hasVibrator()) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            vib.vibrate(
-                                VibrationEffect.createOneShot(
-                                    10,
-                                    VibrationEffect.DEFAULT_AMPLITUDE
-                                )
-                            )
-                        } else {
-                            @Suppress("DEPRECATION")
-                            vib.vibrate(10)
-                        }
-                    }
-                }
+                haptics.tick()
+                notifyUser("Restarting Host Application")
+                connectionMonitor?.restartHost()
             }
-            notifyUser("Restarting Host Application")
-            connectionLossHandler()
             true
         }
     }
-
-    /*    private fun interactionTutorial() {
-            interactionHelp.setOnClickListener {
-                val builder = AlertDialog.Builder(this@InteractionPage)
-                val tutorial = TutorialMediator.GetInstance(builder)
-                if (interactionsHelpText.getVisibility() == View.VISIBLE) {
-                    interactionsHelpText.setVisibility(View.GONE) // Hide the TextView
-                } else {
-                    interactionsHelpText.setVisibility(View.VISIBLE) // Show the TextView
-
-                    if (startTutorial.getVisibility() != View.VISIBLE) {
-                        startTutorial.setVisibility(View.VISIBLE) // Show clickable TextView for starting tutorial
-                        startTutorial.setOnClickListener(View.OnClickListener { // Hide after clicked
-                            startTutorial.setVisibility(View.GONE)
-
-                            // Initiate tutorial starting at remote page steps
-                            tutorial.tutorialOn = true
-                            tutorial.currentStep = 0
-                            val intent = Intent(this@InteractionPage, ServersPage::class.java)
-                            startActivity(intent)
-                            tutorial.showNextStep()
-                        })
-                    }
-
-                    // Cancel any existing hide callbacks
-                    handler.removeCallbacks(HideStartTutorial)
-                    // Hide the button automatically after a delay
-                    handler.postDelayed(HideStartTutorial, 2500)
-                }
-            }
-        }*/
 
     private fun setupDisplayControls() {
         binding.displays.setOnClickListener {
             if (binding.displayRecyclerview.isGone) {
                 hideAudioControlPanel()
                 binding.displayRecyclerview.visibility = View.VISIBLE
-                requestDisplayProfiles()
+                viewModel.requestDisplayProfiles()
             } else {
                 binding.displayRecyclerview.visibility = View.GONE
             }
@@ -780,7 +468,7 @@ class InteractionFragment : Fragment() {
                 }
 
                 is com.example.dairemote_app.viewmodels.Result.Success -> {
-                    updateDisplayProfiles(result.data)
+                    displayProfilesRecyclerAdapter.updateOptions(result.data)
                     displayListVisible = true
                 }
 
@@ -789,19 +477,10 @@ class InteractionFragment : Fragment() {
                     if (result.message == "Connection lost") {
                         connectionLossHandler()
                     } else {
-                        updateDisplayProfiles(listOf("Failed to load profiles"))
+                        displayProfilesRecyclerAdapter.updateOptions(listOf("Failed to load profiles"))
                     }
                 }
             }
-        }
-    }
-
-    private fun releaseVibrator() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            (requireContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager?)?.defaultVibrator?.cancel()
-        } else {
-            @Suppress("DEPRECATION")
-            (requireContext().getSystemService(Context.VIBRATOR_SERVICE) as Vibrator?)?.cancel()
         }
     }
 
@@ -811,11 +490,12 @@ class InteractionFragment : Fragment() {
         }
         keyboardLayoutListener = null
 
-        releaseVibrator()
+        haptics.cancel()
 
         viewModel.audioState.removeObservers(viewLifecycleOwner)
         viewModel.displayProfiles.removeObservers(viewLifecycleOwner)
         viewModel.connectionState.removeObservers(viewLifecycleOwner)
+        viewModel.reconnecting.removeObservers(viewLifecycleOwner)
 
         _binding = null
     }
@@ -894,11 +574,15 @@ class InteractionFragment : Fragment() {
     }
 
     private fun updateModifierButtonColors() {
-        binding.winKey.setBackgroundColor(if (toolbar.winActive) Color.LTGRAY else Color.TRANSPARENT)
-        binding.fnKey.setBackgroundColor(if (toolbar.fnActive) Color.LTGRAY else Color.TRANSPARENT)
-        binding.altKey.setBackgroundColor(if (toolbar.altActive) Color.LTGRAY else Color.TRANSPARENT)
-        binding.ctrlKey.setBackgroundColor(if (toolbar.ctrlActive) Color.LTGRAY else Color.TRANSPARENT)
-        binding.shiftKey.setBackgroundColor(if (toolbar.shiftActive) Color.LTGRAY else Color.TRANSPARENT)
+        listOf(
+            binding.winKey to toolbar.winActive,
+            binding.fnKey to toolbar.fnActive,
+            binding.altKey to toolbar.altActive,
+            binding.ctrlKey to toolbar.ctrlActive,
+            binding.shiftKey to toolbar.shiftActive
+        ).forEach { (button, active) ->
+            button.setBackgroundColor(if (active) Color.LTGRAY else Color.TRANSPARENT)
+        }
     }
 
     private fun resetKeyboardModifiers() {
@@ -907,40 +591,21 @@ class InteractionFragment : Fragment() {
         editText.setText("")
     }
 
-    private var stopTimestamp: Long = 0
-
     override fun onStart() {
         super.onStart()
-        val timeInBackground =
-            if (stopTimestamp > 0) System.currentTimeMillis() - stopTimestamp else 0
-        val timeoutThresholdMs =
-            20_000L // 20 seconds threshold (desktop host timeout is 30 seconds)
+        setupConnectionMonitoring(250)
+    }
 
-        if (stopTimestamp > 0 && timeInBackground > timeoutThresholdMs) {
-            // App was backgrounded for extended period, connection may have timed out on host.
-            // Attempt a background reconnect check before starting normal heartbeat monitoring.
-            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                val reconnected = viewModel.tryReconnect()
-                withContext(Dispatchers.Main) {
-                    if (reconnected) {
-                        setupConnectionMonitoring(250)
-                    } else {
-                        notifyUser("Connection timed out")
-                        connectionLossHandler()
-                    }
-                }
-            }
-        } else {
-            setupConnectionMonitoring(250)
-        }
+    private fun setAudioListVisible(visible: Boolean) {
+        audioListVisible = visible
+        audioRecyclerViewOptions.visibility = if (visible) View.VISIBLE else View.GONE
+        expandArrowUp.visibility = if (visible) View.GONE else View.VISIBLE
+        expandArrowDown.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
     private fun hideAudioControlPanel() {
         audioControlPanel.visibility = View.GONE
-        audioRecyclerViewOptions.visibility = View.GONE
-        expandArrowUp.visibility = View.VISIBLE
-        expandArrowDown.visibility = View.GONE
-        audioListVisible = false
+        setAudioListVisible(false)
     }
 
     private fun hideDisplayProfilesList() {
@@ -948,17 +613,5 @@ class InteractionFragment : Fragment() {
             displayRecyclerViewOptions.visibility = View.GONE
             displayListVisible = false
         }
-    }
-
-    private fun cycleAudioDevice() {
-        audioRecyclerAdapter.cyclePosition()
-    }
-
-    private fun requestDisplayProfiles() {
-        viewModel.requestDisplayProfiles()
-    }
-
-    private fun updateDisplayProfiles(profiles: List<String>) {
-        displayProfilesRecyclerAdapter.updateOptions(profiles)
     }
 }

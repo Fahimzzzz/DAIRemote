@@ -3,28 +3,28 @@
     <group android:checkableBehavior="single">
         <item
             android:id="@+id/nav_home"
-            android:title="@string/home"
-            android:icon="@drawable/home_icon" />
+            android:icon="@drawable/home_icon"
+            android:title="@string/home" />
         <item
             android:id="@+id/nav_remote"
-            android:title="@string/remote"
-            android:icon="@drawable/interaction_icon" />
+            android:icon="@drawable/interaction_icon"
+            android:title="@string/remote" />
         <item
             android:id="@+id/nav_server"
-            android:title="@string/server"
-            android:icon="@drawable/server_icon" />
+            android:icon="@drawable/server_icon"
+            android:title="@string/server" />
         <item
             android:id="@+id/nav_help"
-            android:title="@string/help"
-            android:icon="@drawable/help_icon" />
+            android:icon="@drawable/help_icon"
+            android:title="@string/help" />
         <item
             android:id="@+id/nav_about"
-            android:title="@string/about"
-            android:icon="@drawable/about_icon" />
+            android:icon="@drawable/about_icon"
+            android:title="@string/about" />
         <item
             android:id="@+id/nav_settings"
-            android:title="@string/settings"
-            android:icon="@drawable/settings_icon" />
+            android:icon="@drawable/settings_icon"
+            android:title="@string/settings" />
     </group>
 
 </menu>

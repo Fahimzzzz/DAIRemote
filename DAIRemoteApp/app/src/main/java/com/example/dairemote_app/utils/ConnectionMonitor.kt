@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 private var HEARTBEAT_INTERVAL_MS = 5000L
 private var HEARTBEAT_TIMEOUT_MS: Int = 1000
 private var MAX_MISSED_HEARTBEATS = 3
+private const val RETRY_DELAY_MS = 250L
+private const val RESTART_DELAY_MS = 1000 // Lets the old desktop process exit
 
 class ConnectionMonitor(
     private var connectionManager: ConnectionManager,
@@ -21,9 +23,7 @@ class ConnectionMonitor(
     private var heartbeatSocket: SocketManager? = null
     private var heartbeatJob: Job? = null
 
-    fun getConnectionManager(): ConnectionManager {
-        return this.connectionManager
-    }
+    fun getConnectionManager(): ConnectionManager = this.connectionManager
 
     fun setConnectionManager(manager: ConnectionManager) {
         this.connectionManager = manager
@@ -41,19 +41,14 @@ class ConnectionMonitor(
         MAX_MISSED_HEARTBEATS = maxMissed
     }
 
-    private enum class HeartbeatStatus {
-        ACK,
-        RECONNECT_REQUIRED,
-        FAILED
-    }
+    private enum class HeartbeatStatus { ACK, RECONNECT_REQUIRED, FAILED }
 
-    fun startHeartbeat(scope: CoroutineScope, delayMs: Int = 250) {
-        stopHeartbeat()
+    fun startHeartbeat(scope: CoroutineScope, delayMs: Int = 250, reconnectFirst: Boolean = false) {
+        shutDownHeartbeat() // Also closes the previous socket
 
         try {
-            val inetAddress = ConnectionManager.getInetAddress()
-            val port = ConnectionManager.getPort()
-            heartbeatSocket = SocketManager(inetAddress, port)
+            heartbeatSocket =
+                SocketManager(ConnectionManager.getInetAddress(), ConnectionManager.getPort())
         } catch (e: Exception) {
             handleConnectionLoss()
             return
@@ -65,44 +60,41 @@ class ConnectionMonitor(
             }
 
             var missedHeartbeats = 0
+            // Also covers a reconnect that failed while the app was in the background
+            var reconnectNow = reconnectFirst || !connectionManager.getConnectionEstablished()
 
-            while (isActive && connectionManager.getConnectionEstablished()) {
-                when (sendHeartbeat()) {
-                    HeartbeatStatus.ACK -> {
-                        //Log.d("Heartbeat", "ACK received")
+            while (isActive) {
+                if (!reconnectNow) {
+                    val status = sendHeartbeat()
+                    if (status == HeartbeatStatus.ACK) {
                         missedHeartbeats = 0
+                        viewModel.setReconnecting(false)
                         delay(HEARTBEAT_INTERVAL_MS)
+                        continue
                     }
 
-                    HeartbeatStatus.RECONNECT_REQUIRED -> {
-                        // Desktop notified session dropped; attempt immediate re-handshake
-                        //Log.d("Heartbeat", "ReconnectRequired received")
-                        val reconnected = viewModel.tryReconnect()
-                        if (reconnected) {
-                            missedHeartbeats = 0
-                            delay(HEARTBEAT_INTERVAL_MS)
-                        } else {
-                            withContext(Dispatchers.Main) {
-                                handleConnectionLoss()
-                            }
-                            break
-                        }
-                    }
-
-                    HeartbeatStatus.FAILED -> {
-                        missedHeartbeats++
-                        //Log.d("Heartbeat", "Heartbeat failed")
-                        if (missedHeartbeats >= MAX_MISSED_HEARTBEATS) {
-                            withContext(Dispatchers.Main) {
-                                handleConnectionLoss()
-                            }
-                            break
-                        }
-                        delay(250L)
+                    if (status == HeartbeatStatus.FAILED && ++missedHeartbeats < MAX_MISSED_HEARTBEATS) {
+                        delay(RETRY_DELAY_MS)
+                        continue
                     }
                 }
+
+                // Session expired, host silent or restarting: reconnect before reporting a loss
+                if (!viewModel.tryReconnect()) {
+                    withContext(Dispatchers.Main) { handleConnectionLoss() }
+                    break
+                }
+                reconnectNow = false
+                missedHeartbeats = 0
+                delay(HEARTBEAT_INTERVAL_MS)
             }
         }
+    }
+
+    fun restartHost() {
+        connectionManager.sendHostMessage("RestartApplication")
+        viewModel.setReconnecting(true)
+        startHeartbeat(viewModel.viewModelScope, RESTART_DELAY_MS, reconnectFirst = true)
     }
 
     fun startHeartbeat(delay: Int) {
@@ -118,10 +110,8 @@ class ConnectionMonitor(
 
             when {
                 response.equals("HeartBeat Ack", ignoreCase = true) -> HeartbeatStatus.ACK
-                response.equals(
-                    "ReconnectRequired",
-                    ignoreCase = true
-                ) -> HeartbeatStatus.RECONNECT_REQUIRED
+                response.equals("ReconnectRequired", ignoreCase = true) ->
+                    HeartbeatStatus.RECONNECT_REQUIRED
 
                 else -> HeartbeatStatus.FAILED
             }
@@ -132,13 +122,13 @@ class ConnectionMonitor(
 
     private fun handleConnectionLoss() {
         viewModel.updateConnectionState(false)
+        viewModel.setReconnecting(false)
         shutDownHeartbeat()
         connectionManager.resetConnectionManager()
         connectionManager.closeUDPSocket()
     }
 
     fun stopHeartbeat() {
-        //Log.d("Heartbeat", "Stopping")
         heartbeatJob?.cancel()
         heartbeatJob = null
     }
@@ -160,16 +150,14 @@ class ConnectionMonitor(
         fun getInstance(
             manager: ConnectionManager,
             viewModel: ConnectionViewModel
-        ): ConnectionMonitor {
-            val instance = connectionMonitorInstance
-            if (instance == null || instance.connectionManager != manager) {
-                synchronized(this) {
-                    val newInstance = ConnectionMonitor(manager, viewModel)
-                    connectionMonitorInstance = newInstance
-                    return newInstance
-                }
+        ): ConnectionMonitor = synchronized(this) {
+            val current = connectionMonitorInstance
+            if (current != null && current.connectionManager == manager) {
+                current
+            } else {
+                current?.shutDownHeartbeat() // Never leave an old heartbeat running
+                ConnectionMonitor(manager, viewModel).also { connectionMonitorInstance = it }
             }
-            return instance
         }
 
         fun resetInstance() {
@@ -183,8 +171,6 @@ class ConnectionMonitor(
             heartbeatResponse = response
         }
 
-        fun getHeartbeatResponse(): String? {
-            return heartbeatResponse
-        }
+        fun getHeartbeatResponse(): String? = heartbeatResponse
     }
 }

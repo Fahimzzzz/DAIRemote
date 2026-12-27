@@ -5,19 +5,16 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
-import androidx.navigation.fragment.findNavController
-import com.example.dairemote_app.R
 import com.example.dairemote_app.databinding.FragmentMainBinding
 import com.example.dairemote_app.utils.ConnectionManager
 import com.example.dairemote_app.utils.MdnsHostDiscovery
 import com.example.dairemote_app.utils.SharedPrefsHelper
 import com.example.dairemote_app.utils.TutorialMediator
+import com.example.dairemote_app.utils.handleBackPress
+import com.example.dairemote_app.utils.openInteractionPage
 import com.example.dairemote_app.viewmodels.ConnectionViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,16 +55,15 @@ class MainFragment : Fragment() {
             }
         }
 
-        setupBackPressHandler()
+        handleBackPress { requireActivity().moveTaskToBack(true) }
 
-        // Handle click listeners
         binding.DAIRemoteLogoBtn.setOnClickListener {
             val isConnected = viewModel.connectionState.value ?: false
             if (!isConnected) {
                 animateConnectionButton(it)
                 attemptConnection()
             } else {
-                initiateInteractionPage()
+                openInteractionPage()
             }
         }
     }
@@ -82,16 +78,13 @@ class MainFragment : Fragment() {
     private fun attemptConnection() {
         binding.connectionLoading.visibility = View.VISIBLE
         viewModel.searchForHosts().observe(viewLifecycleOwner) { result ->
-
             when (result) {
                 is ConnectionViewModel.HostSearchResult.Success -> {
                     binding.connectionLoading.visibility = View.GONE
                     handleHostSearchResult(result.hosts)
                 }
 
-                is ConnectionViewModel.HostSearchResult.Error -> {
-                    startMdnsFallback()
-                }
+                is ConnectionViewModel.HostSearchResult.Error -> startMdnsFallback()
             }
         }
     }
@@ -113,51 +106,46 @@ class MainFragment : Fragment() {
     }
 
     private fun handleHostSearchResult(hosts: List<String>) {
-        when {
-            hosts.size == 1 -> {
-                // Only one host available - connect automatically
-                connectToHost(hosts[0])
-            }
+        if (hosts.size == 1) {
+            connectToHost(hosts[0])
+            return
+        }
 
-            else -> {
-                // Multiple hosts available - check for previous connection
-                val lastConnectedHost = sharedPrefsHelper.getLastConnectedHost()
-                if (lastConnectedHost != null && hosts.contains(lastConnectedHost)) {
-                    // Previous host found in list - connect automatically
-                    connectToHost(lastConnectedHost)
-                } else {
-                    // No previous host or not in list - show selection
-                    showHostSelectionDialog(hosts)
-                }
-            }
+        // Multiple hosts: prefer the previous one, otherwise ask
+        val lastConnectedHost = sharedPrefsHelper.getLastConnectedHost()
+        if (lastConnectedHost != null && hosts.contains(lastConnectedHost)) {
+            connectToHost(lastConnectedHost)
+        } else {
+            showHostSelectionDialog(hosts)
         }
     }
 
     private fun connectToHost(hostAddress: String) {
-        viewModel.connectionManager = ConnectionManager(hostAddress, viewModel)
+        val manager = ConnectionManager(hostAddress, viewModel)
+        viewModel.connectionManager = manager
         sharedPrefsHelper.saveLastConnectedHost(hostAddress)
 
-        viewModel.connectionManager.let { manager ->
-            CoroutineScope(Dispatchers.IO).launch {
-                val connectionResult = manager?.initializeConnection()
+        CoroutineScope(Dispatchers.IO).launch {
+            // initializeConnection throws after its last retry
+            val connected = try {
+                manager.initializeConnection()
+            } catch (e: Exception) {
+                false
+            }
 
-                withContext(Dispatchers.Main) {
-                    if (connectionResult != null) {
-                        viewModel.updateConnectionState(connectionResult)
-                        manager.setConnectionEstablished(connectionResult)
-                    }
+            withContext(Dispatchers.Main) {
+                viewModel.updateConnectionState(connected)
+                manager.setConnectionEstablished(connected)
 
-                    if (connectionResult == true) {
-                        notifyUser("Connection approved")
-                        if (isAdded && !isDetached) {
-//                            ActivityMainBinding.inflate(layoutInflater).HostName.text = "ZZZ"
-                            initiateInteractionPage()
-                        }
-                    } else {
-                        notifyUser("Denied connection")
-                        sharedPrefsHelper.clearLastConnectedHost()
-                        manager?.resetConnectionManager()
+                if (connected) {
+                    notifyUser("Connection approved")
+                    if (isAdded && !isDetached) {
+                        openInteractionPage()
                     }
+                } else {
+                    notifyUser("Denied connection")
+                    sharedPrefsHelper.clearLastConnectedHost()
+                    manager.resetConnectionManager()
                 }
             }
         }
@@ -166,47 +154,13 @@ class MainFragment : Fragment() {
     private fun showHostSelectionDialog(hosts: List<String>) {
         AlertDialog.Builder(requireContext())
             .setTitle("Select a host")
-            .setItems(hosts.toTypedArray()) { _, which ->
-                connectToHost(hosts[which])
-            }
+            .setItems(hosts.toTypedArray()) { _, which -> connectToHost(hosts[which]) }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
     private fun notifyUser(message: String) {
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun initiateInteractionPage() {
-        if (!isAdded) return
-        val navController = findNavController()
-        if (navController.currentDestination?.id == R.id.interactionFragment) return
-
-        val navOptions = androidx.navigation.NavOptions.Builder()
-            .setLaunchSingleTop(true)
-            .build()
-
-        if (navController.currentDestination?.getAction(R.id.action_to_interaction) != null) {
-            navController.navigate(R.id.action_to_interaction, null, navOptions)
-        } else {
-            navController.navigate(R.id.interactionFragment, null, navOptions)
-        }
-    }
-
-    private fun setupBackPressHandler() {
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val drawerLayout = requireActivity().findViewById<DrawerLayout>(R.id.drawer_layout)
-
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    drawerLayout.closeDrawer(GravityCompat.START)
-                } else {
-                    requireActivity().moveTaskToBack(true)
-                }
-            }
-        }
-
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 
     override fun onDestroyView() {

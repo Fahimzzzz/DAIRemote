@@ -5,7 +5,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketException
-import java.util.Arrays
 
 class SocketManager internal constructor(address: InetAddress, port: Int) {
     private var socketAddress: InetAddress
@@ -35,9 +34,7 @@ class SocketManager internal constructor(address: InetAddress, port: Int) {
         return this.socket
     }
 
-    fun getRawSocket(): DatagramSocket {
-        return this.socket
-    }
+    fun getRawSocket(): DatagramSocket = this.socket
 
     fun closeSocket() {
         if (!socket.isClosed) {
@@ -45,17 +42,13 @@ class SocketManager internal constructor(address: InetAddress, port: Int) {
         }
     }
 
-    fun getData(): ByteArray {
-        return this.data
-    }
+    fun getData(): ByteArray = this.data
 
     fun setPacket(packet: DatagramPacket) {
         this.packet = packet
     }
 
-    fun getPacket(): DatagramPacket {
-        return this.packet
-    }
+    fun getPacket(): DatagramPacket = this.packet
 
     @Throws(IOException::class)
     fun sendData(message: String) {
@@ -64,11 +57,12 @@ class SocketManager internal constructor(address: InetAddress, port: Int) {
         getSocket().send(getPacket())
     }
 
+    // Receive into a new buffer. Reusing the sent packet cut replies to the sent length.
     @Throws(IOException::class)
     fun receiveData() {
-        // Clear prior data
-        Arrays.fill(getData(), 0.toByte())
-        getSocket().receive(getPacket())
+        val reply = DatagramPacket(ByteArray(RECEIVE_SIZE), RECEIVE_SIZE)
+        getSocket().receive(reply)
+        setPacket(reply)
     }
 
     // Wait for socket response
@@ -76,11 +70,13 @@ class SocketManager internal constructor(address: InetAddress, port: Int) {
         try {
             getSocket().soTimeout = timeout
             receiveData()
-            getSocket().soTimeout = 75
-
             return String(getPacket().data, 0, getPacket().length)
         } catch (ignored: Exception) {
         }
         return ""
+    }
+
+    private companion object {
+        const val RECEIVE_SIZE = 1024
     }
 }
