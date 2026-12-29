@@ -1,5 +1,5 @@
-using System.Text;
 using DisplayProfileManager;
+using System.Text;
 
 namespace DAIRemote;
 

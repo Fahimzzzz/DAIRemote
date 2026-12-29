@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using UDPServerManager;
@@ -46,12 +46,12 @@ public class UDPServerHost : IDisposable
         SetHeartbeatTimeout(TimeSpan.FromSeconds(30));
         Advertise();
 
+        udpServer.Client.ReceiveTimeout = 1000;
+
         while (!disposed)
         {
             try
             {
-                // A short timeout lets an idle session expire on time.
-                udpServer.Client.ReceiveTimeout = 1000;
                 byte[] data = udpServer.Receive(ref remoteEP);
                 Handle(Encoding.ASCII.GetString(data));
             }

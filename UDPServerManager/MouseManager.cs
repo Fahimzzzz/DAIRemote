@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
+using System.Security;
 
 namespace UDPServerManager;
 
@@ -23,12 +24,17 @@ class MouseManager
         public int Y;
     }
 
+    // SuppressUnmanagedCodeSecurity skips the link-demand stack walk per call,
+    // which otherwise costs more than the mouse move itself.
+    [SuppressUnmanagedCodeSecurity]
     [DllImport("user32.dll")]
     private static extern bool SetCursorPos(int x, int y);
 
+    [SuppressUnmanagedCodeSecurity]
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out MousePoint point);
 
+    [SuppressUnmanagedCodeSecurity]
     [DllImport("user32.dll")]
     private static extern void mouse_event(int dwFlags, int dx, int dy, int dwData, int dwExtraInfo);
 

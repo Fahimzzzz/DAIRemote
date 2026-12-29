@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 
 namespace UDPServerManager;
 
@@ -9,55 +9,101 @@ public class DeviceHistoryManager(string? folderPath = null)
     private const string BlockedFile = "blockedDevices.json";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    private readonly string folder = folderPath
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAIRemote");
+    private readonly string folder = folderPath ?? DefaultFolder();
+
+    private static string DefaultFolder()
+        => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAIRemote");
 
     public record DeviceHistoryEntry(string DeviceName, string IpAddress, DateTime Timestamp);
 
-    public bool SearchDeviceHistory(string ipAddress) => Contains(AllowedFile, ipAddress);
+    private sealed class FileState(string filePath)
+    {
+        public string FilePath = filePath;
+        public List<DeviceHistoryEntry> Entries = [];
+        public HashSet<string> IpAddresses = [];
+        public long Size = long.MinValue;      // long.MinValue = never read
+        public long ModifiedTicks = long.MinValue;
+        public long CheckedAt = long.MinValue; // Stopwatch timestamp of the last stat
+    }
 
-    public bool IsDeviceBlocked(string ipAddress) => Contains(BlockedFile, ipAddress);
+    private static readonly long ValidateWindow = System.Diagnostics.Stopwatch.Frequency / 5;
 
-    public void SaveDeviceHistory(string ipAddress, string deviceName = "") => Add(AllowedFile, ipAddress, deviceName);
+    private readonly FileState allowed = new(Path.Combine(folderPath ?? DefaultFolder(), AllowedFile));
+    private readonly FileState blocked = new(Path.Combine(folderPath ?? DefaultFolder(), BlockedFile));
+
+    public bool SearchDeviceHistory(string ipAddress) => Contains(allowed, ipAddress);
+
+    public bool IsDeviceBlocked(string ipAddress) => Contains(blocked, ipAddress);
+
+    public void SaveDeviceHistory(string ipAddress, string deviceName = "") => Add(allowed, ipAddress, deviceName);
 
     public void BlockDevice(string ipAddress, string deviceName = "")
     {
         // Block first, so that a failure never leaves the device only removed.
-        Add(BlockedFile, ipAddress, deviceName);
+        Add(blocked, ipAddress, deviceName);
 
-        var allowed = Load(AllowedFile);
-        if (allowed.RemoveAll(e => e.IpAddress == ipAddress) > 0)
+        if (Read(allowed).Entries.RemoveAll(e => e.IpAddress == ipAddress) > 0)
         {
-            Save(AllowedFile, allowed);
+            allowed.IpAddresses.Remove(ipAddress);
+            Save(allowed);
         }
     }
 
-    private bool Contains(string file, string ipAddress) => Load(file).Exists(e => e.IpAddress == ipAddress);
+    private bool Contains(FileState state, string ipAddress) => Read(state).IpAddresses.Contains(ipAddress);
 
-    private void Add(string file, string ipAddress, string deviceName)
+    private void Add(FileState state, string ipAddress, string deviceName)
     {
-        var entries = Load(file);
-        if (!entries.Exists(e => e.IpAddress == ipAddress))
-        {
-            entries.Add(new DeviceHistoryEntry(deviceName, ipAddress, DateTime.Now));
-            Save(file, entries);
-        }
+        if (Read(state).IpAddresses.Contains(ipAddress)) return;
+
+        state.IpAddresses.Add(ipAddress);
+        state.Entries.Add(new DeviceHistoryEntry(deviceName, ipAddress, DateTime.Now));
+        Save(state);
     }
 
-    // Corrupt JSON throws, so a damaged blocklist never allows a blocked device.
-    private List<DeviceHistoryEntry> Load(string file)
+    private FileState Read(FileState state)
     {
-        string path = Path.Combine(folder, file);
-        string json = File.Exists(path) ? File.ReadAllText(path) : "";
-        return string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(json) ?? [];
+        var timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (state.CheckedAt != long.MinValue && timestamp - state.CheckedAt < ValidateWindow) return state;
+
+        var info = new FileInfo(state.FilePath);
+        var size = info.Exists ? info.Length : -1;
+        var modifiedTicks = info.Exists ? info.LastWriteTimeUtc.Ticks : -1;
+        if (state.Size == size && state.ModifiedTicks == modifiedTicks)
+        {
+            state.CheckedAt = timestamp;
+            return state;
+        }
+
+        string json = size < 0 ? "" : File.ReadAllText(state.FilePath);
+        var entries = string.IsNullOrWhiteSpace(json)
+            ? []
+            : JsonSerializer.Deserialize<List<DeviceHistoryEntry>>(json) ?? [];
+
+        var ipAddresses = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            ipAddresses.Add(entry.IpAddress);
+        }
+
+        state.Entries = entries;
+        state.IpAddresses = ipAddresses;
+        state.Size = size;
+        state.ModifiedTicks = modifiedTicks;
+        return state;
     }
 
     // Write a temporary file, then replace, so that a crash cannot truncate the list.
-    private void Save(string file, List<DeviceHistoryEntry> entries)
+    private void Save(FileState state)
     {
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, file);
-        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(entries, JsonOptions));
-        File.Move(path + ".tmp", path, overwrite: true);
+        File.WriteAllText(state.FilePath + ".tmp", JsonSerializer.Serialize(state.Entries, JsonOptions));
+        File.Move(state.FilePath + ".tmp", state.FilePath, overwrite: true);
+
+        // Take the new signature from the file we just wrote, so the next check
+        // recognises our own write instead of re-reading it.
+        var info = new FileInfo(state.FilePath);
+        state.Size = info.Exists ? info.Length : -1;
+        state.ModifiedTicks = info.Exists ? info.LastWriteTimeUtc.Ticks : -1;
+        state.CheckedAt = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 }

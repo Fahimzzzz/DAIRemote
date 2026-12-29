@@ -1,5 +1,6 @@
-﻿using DisplayProfileManager;
+using DisplayProfileManager;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace UDPServerManager;
@@ -60,7 +61,7 @@ internal sealed class CommandDispatcher(Action<string> reply)
                 Audio.SetDefaultAudioDevice(arg);
                 break;
             case "DISPLAY":
-                reply("DisplayProfiles: " + string.Join(",", DisplayConfig.GetDisplayProfiles().Select(Path.GetFileNameWithoutExtension)));
+                reply("DisplayProfiles: " + JoinProfiles(DisplayConfig.GetDisplayProfiles()));
                 break;
             case "DisplayConnect":
                 // GetFileName stops a client from leaving the profile folder.
@@ -130,6 +131,17 @@ internal sealed class CommandDispatcher(Action<string> reply)
 
     // A single character is literal. A longer string is SendKeys syntax, such as {F1}.
     private static string Escape(string keys) => keys.Length == 1 ? SendKeysSpecial.Replace(keys, "{$0}") : keys;
+
+    private static string JoinProfiles(string[] profiles)
+    {
+        var joined = new StringBuilder();
+        foreach (var profile in profiles)
+        {
+            if (joined.Length > 0) joined.Append(',');
+            joined.Append(Path.GetFileNameWithoutExtension(profile));
+        }
+        return joined.ToString();
+    }
 
     private void ExecuteAudio(string action)
     {
