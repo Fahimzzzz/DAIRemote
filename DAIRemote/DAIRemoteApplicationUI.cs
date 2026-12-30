@@ -11,6 +11,12 @@ public partial class DAIRemoteApplicationUI : Form
     private const string StartupKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     private const string AppName = "DAIRemote";
 
+    private static readonly Font TileFont = new(FontFamily.GenericSansSerif, 10, FontStyle.Bold);
+    private static readonly Image TileBackgroundImage = Properties.Resources.Monitor;
+
+    private string renderedProfileSignature = string.Empty;
+    private int rebuildQueued = 0;
+
     private readonly SystemTray trayIconManager;
     private Form profileDialog;
     private Form audioDialog;
@@ -83,17 +89,43 @@ public partial class DAIRemoteApplicationUI : Form
 
     private void OnProfilesChanged(object sender, FileSystemEventArgs e)
     {
-        _ = this.BeginInvoke((MethodInvoker)InitializeDisplayProfilesLayouts);
+        if (Interlocked.Exchange(ref rebuildQueued, 1) == 0)
+        {
+            _ = this.BeginInvoke((MethodInvoker)RefreshProfileTiles);
+        }
+    }
+
+    private void RefreshProfileTiles()
+    {
+        Interlocked.Exchange(ref rebuildQueued, 0);
+
+        string[] profiles = DisplayConfig.GetDisplayProfiles();
+        string signature = string.Join("\n", profiles);
+
+        if (signature != renderedProfileSignature)
+        {
+            RenderProfileTiles(profiles, signature);
+        }
     }
 
     private void InitializeDisplayProfilesLayouts()
     {
-        DisplayLoadProfilesLayout.Controls.Clear();
+        string[] profiles = DisplayConfig.GetDisplayProfiles();
+        RenderProfileTiles(profiles, string.Join("\n", profiles));
+    }
 
-        foreach (string profile in DisplayConfig.GetDisplayProfiles())
+    private void RenderProfileTiles(string[] profiles, string signature)
+    {
+        Panel[] profileTiles = new Panel[profiles.Length];
+        for (int index = 0; index < profiles.Length; index++)
         {
-            DisplayLoadProfilesLayout.Controls.Add(CreateProfileTile(profile));
+            profileTiles[index] = CreateProfileTile(profiles[index]);
         }
+
+        DisplayLoadProfilesLayout.Controls.Clear();
+        DisplayLoadProfilesLayout.Controls.AddRange(profileTiles);
+
+        renderedProfileSignature = signature;
     }
 
     // Panel to represent a profile tile
@@ -103,7 +135,7 @@ public partial class DAIRemoteApplicationUI : Form
         {
             Width = 100,
             Height = 100,
-            BackgroundImage = Properties.Resources.Monitor,
+            BackgroundImage = TileBackgroundImage,
             BackgroundImageLayout = ImageLayout.Center
         };
 
@@ -124,7 +156,7 @@ public partial class DAIRemoteApplicationUI : Form
             AutoSize = false,
             TextAlign = ContentAlignment.TopCenter,
             BackColor = Color.Transparent,
-            Font = new Font(FontFamily.GenericSansSerif, 10, FontStyle.Bold),
+            Font = TileFont,
             Width = 90,
             Height = 85,
             Top = 15,
