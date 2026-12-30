@@ -75,14 +75,21 @@ public sealed class AudioDeviceManager : IDisposable
         lock (gate)
         {
             if (disposed || devices.Count <= 1) return;
-            var current = devices.ToList().FindIndex(d => d.Id == defaultId);
+            int current = -1;
+            for (int i = 0; i < devices.Count; i++)
+            {
+                if (devices[i].Id == defaultId)
+                {
+                    current = i;
+                    break;
+                }
+            }
             next = devices[(current + 1) % devices.Count].Id; // Unknown default (-1) selects the first.
         }
 
         SwitchTo(next);
     }
 
-    // Call the hardware outside the lock, because it can raise DevicesChanged.
     private void SwitchTo(string id)
     {
         lock (gate)
@@ -91,7 +98,6 @@ public sealed class AudioDeviceManager : IDisposable
         }
 
         backend.SetDefault(id);
-        RefreshAudioDeviceSubscriptions();
     }
 
     public double GetVolume() => backend.Volume;

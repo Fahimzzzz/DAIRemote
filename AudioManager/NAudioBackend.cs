@@ -13,6 +13,12 @@ internal sealed class NAudioBackend : IAudioBackend
     private MMDeviceNotificationClient? notificationClient;
     private int disposed;
 
+    // Cached snapshots. Every entry here replaces a COM round trip with an
+    // invalidation driven by the notification client, so steady-state reads are free.
+    private MMDevice? defaultDevice;
+    private string? defaultDeviceId;
+    private List<AudioDevice>? deviceList;
+
     public event Action? DevicesChanged;
 
     public NAudioBackend()
@@ -37,39 +43,93 @@ internal sealed class NAudioBackend : IAudioBackend
 
     private bool IsDisposed => Volatile.Read(ref disposed) != 0;
 
-    private MMDevice? GetDefaultDevice()
+    // Caller must hold 'sync'. Resolves the default endpoint only when the cache is
+    // empty; notifications and SetDefault clear the cache, so it stays accurate.
+    private MMDevice? EnsureDefaultDevice()
     {
-        lock (sync)
+        if (defaultDevice is not null) return defaultDevice;
+        if (IsDisposed || enumerator is null) return null;
+
+        try
         {
-            if (IsDisposed || enumerator is null) return null;
+            var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            defaultDeviceId = device.ID;
+            defaultDevice = device;
+            return device;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[NAudioBackend] GetDefaultAudioEndpoint failed: {ex}");
+            defaultDevice = null;
+            defaultDeviceId = null;
+            return null;
+        }
+    }
+
+    // Caller must hold 'sync'. The cached device went stale (unplugged, default changed
+    // outside our view); drop it so the retry resolves a fresh endpoint. The release is
+    // deferred to the thread pool: disposing a MMDevice handle from inside a COM
+    // notification callback can deadlock against the policy server that is mid-delivery
+    // for that very device.
+    private void InvalidateDefaultDevice()
+    {
+        var stale = defaultDevice;
+        defaultDevice = null;
+        defaultDeviceId = null;
+        if (stale is null) return;
+
+        Task.Run(() =>
+        {
             try
             {
-                return enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                stale.Dispose();
             }
-            catch (COMException)
+            catch
             {
-                return null;
+                // Ignore teardown races on COM callbacks.
             }
-            catch (ObjectDisposedException)
+        });
+    }
+
+    // Runs an action against the cached default endpoint, retrying once against a
+    // freshly resolved one if the cached handle turned out to be stale.
+    private bool WithDefaultDevice(Func<MMDevice, bool> action)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            lock (sync)
             {
-                return null;
+                var device = EnsureDefaultDevice();
+                if (device is null) return false;
+
+                try
+                {
+                    if (action(device)) return true;
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine($"[NAudioBackend] Default device access failed: {ex}");
+                }
+
+                InvalidateDefaultDevice();
             }
         }
+
+        return false;
     }
 
     public string? DefaultDeviceId
     {
         get
         {
-            using var device = GetDefaultDevice();
-            try
+            string? id = null;
+            WithDefaultDevice((device) =>
             {
-                return device?.ID;
-            }
-            catch (COMException)
-            {
-                return null;
-            }
+                id = device.ID;
+                defaultDeviceId = id;
+                return true;
+            });
+            return id;
         }
     }
 
@@ -77,6 +137,7 @@ internal sealed class NAudioBackend : IAudioBackend
     {
         lock (sync)
         {
+            if (deviceList is not null) return deviceList;
             if (IsDisposed || enumerator is null) return [];
 
             try
@@ -88,6 +149,7 @@ internal sealed class NAudioBackend : IAudioBackend
                     using var device = collection[i];
                     list.Add(new AudioDevice(device.ID, device.FriendlyName));
                 }
+                deviceList = list;
                 return list;
             }
             catch (Exception ex)
@@ -125,40 +187,36 @@ internal sealed class NAudioBackend : IAudioBackend
         catch (Exception ex)
         {
             Trace.WriteLine($"[NAudioBackend] SetDefault failed: {ex}");
+            return;
         }
+
+        // The default endpoint changed: drop the cached handle so the next read
+        // resolves the new one, then notify immediately instead of waiting on the
+        // (asynchronous, and not always delivered) COM notification.
+        lock (sync) { InvalidateDefaultDevice(); }
+        RaiseDevicesChanged();
     }
 
     public double Volume
     {
         get
         {
-            using var device = GetDefaultDevice();
-            if (device is null) return 0;
-
-            try
+            double volume = 0;
+            WithDefaultDevice((device) =>
             {
-                return device.AudioEndpointVolume.MasterVolumeLevelScalar * 100.0;
-            }
-            catch (COMException ex)
-            {
-                Trace.WriteLine($"[NAudioBackend] Reading Volume failed: {ex}");
-                return 0;
-            }
+                volume = device.AudioEndpointVolume.MasterVolumeLevelScalar * 100.0;
+                return true;
+            });
+            return volume;
         }
         set
         {
-            using var device = GetDefaultDevice();
-            if (device is null) return;
-
-            try
+            var scalar = (float)(Math.Clamp(value, 0.0, 100.0) / 100.0);
+            WithDefaultDevice((device) =>
             {
-                device.AudioEndpointVolume.MasterVolumeLevelScalar =
-                    (float)(Math.Clamp(value, 0.0, 100.0) / 100.0);
-            }
-            catch (COMException ex)
-            {
-                Trace.WriteLine($"[NAudioBackend] Setting Volume failed: {ex}");
-            }
+                device.AudioEndpointVolume.MasterVolumeLevelScalar = scalar;
+                return true;
+            });
         }
     }
 
@@ -166,32 +224,21 @@ internal sealed class NAudioBackend : IAudioBackend
     {
         get
         {
-            using var device = GetDefaultDevice();
-            if (device is null) return false;
-
-            try
+            var muted = false;
+            WithDefaultDevice((device) =>
             {
-                return device.AudioEndpointVolume.Mute;
-            }
-            catch (COMException ex)
-            {
-                Trace.WriteLine($"[NAudioBackend] Reading IsMuted failed: {ex}");
-                return false;
-            }
+                muted = device.AudioEndpointVolume.Mute;
+                return true;
+            });
+            return muted;
         }
         set
         {
-            using var device = GetDefaultDevice();
-            if (device is null) return;
-
-            try
+            WithDefaultDevice((device) =>
             {
                 device.AudioEndpointVolume.Mute = value;
-            }
-            catch (COMException ex)
-            {
-                Trace.WriteLine($"[NAudioBackend] Setting IsMuted failed: {ex}");
-            }
+                return true;
+            });
         }
     }
 
@@ -203,6 +250,8 @@ internal sealed class NAudioBackend : IAudioBackend
 
         lock (sync)
         {
+            InvalidateDefaultDevice();
+            deviceList = null;
             enumerator?.Dispose();
             enumerator = null;
         }
@@ -234,17 +283,33 @@ internal sealed class NAudioBackend : IAudioBackend
             DevicesChanged?.Invoke();
     }
 
-    private void OnDeviceStateChanged(object? sender, DeviceStateChangedEventArgs e) =>
+    private void OnDeviceStateChanged(object? sender, DeviceStateChangedEventArgs e)
+    {
+        lock (sync) { deviceList = null; }
         RaiseDevicesChanged();
+    }
 
-    private void OnDeviceAdded(object? sender, DeviceNotificationEventArgs e) =>
+    private void OnDeviceAdded(object? sender, DeviceNotificationEventArgs e)
+    {
+        lock (sync) { deviceList = null; }
         RaiseDevicesChanged();
+    }
 
-    private void OnDeviceRemoved(object? sender, DeviceNotificationEventArgs e) =>
+    private void OnDeviceRemoved(object? sender, DeviceNotificationEventArgs e)
+    {
+        lock (sync)
+        {
+            deviceList = null;
+            InvalidateDefaultDevice();
+        }
         RaiseDevicesChanged();
+    }
 
-    private void OnDefaultDeviceChanged(object? sender, DefaultDeviceChangedEventArgs e) =>
+    private void OnDefaultDeviceChanged(object? sender, DefaultDeviceChangedEventArgs e)
+    {
+        lock (sync) { InvalidateDefaultDevice(); }
         RaiseDevicesChanged();
+    }
 
     private const uint CLSCTX_INPROC_SERVER = 0x1;
 
