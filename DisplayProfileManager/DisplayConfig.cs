@@ -14,19 +14,29 @@ public partial class DisplayConfig
         NotificationRequested?.Invoke(null, new NotificationEventArgs(notificationText));
     }
 
-    public static string GetDisplayProfilesDirectory()
+    private static readonly string ProfilesDirectory = CreateProfilesDirectory();
+
+    private static string CreateProfilesDirectory()
     {
         string folderPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAIRemote/DisplayProfiles");
         _ = Directory.CreateDirectory(folderPath);
         return folderPath;
     }
 
-    public static string[] GetDisplayProfiles() => Directory.GetFiles(GetDisplayProfilesDirectory(), "*.json");
+    public static string GetDisplayProfilesDirectory() => ProfilesDirectory;
 
-    // Returns null if no profile has this name.
-    public static string GetFullDisplayProfilePath(string profileName) =>
-        GetDisplayProfiles().FirstOrDefault(profile =>
-            string.Equals(Path.GetFileNameWithoutExtension(profile), profileName, StringComparison.OrdinalIgnoreCase));
+    public static string[] GetDisplayProfiles() => Directory.GetFiles(ProfilesDirectory, "*.json");
+
+    public static string GetFullDisplayProfilePath(string profileName)
+    {
+        if (string.IsNullOrEmpty(profileName))
+        {
+            return null;
+        }
+
+        string fullPath = Path.Combine(ProfilesDirectory, profileName + ".json");
+        return File.Exists(fullPath) ? fullPath : null;
+    }
 
     public static bool DeleteDisplaySettings(string fileName)
     {
@@ -82,8 +92,7 @@ public partial class DisplayConfig
     {
         try
         {
-            using FileStream stream = File.OpenRead(fileName);
-            return ProfileSerializer.Read(stream);
+            return ProfileSerializer.ReadBytes(File.ReadAllBytes(fileName));
         }
         catch (Exception)
         {
@@ -198,11 +207,33 @@ public partial class DisplayConfig
         return true;
     }
 
-    // If nothing matches, the original array is kept.
     private static T[] KeepMatching<T>(T[] items, Predicate<T> match)
     {
-        T[] matches = Array.FindAll(items, match);
-        return matches.Length > 0 ? matches : items;
+        int matches = 0;
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (match(items[i]))
+            {
+                matches++;
+            }
+        }
+
+        if (matches == 0 || matches == items.Length)
+        {
+            return items;
+        }
+
+        T[] kept = new T[matches];
+        int index = 0;
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (match(items[i]))
+            {
+                kept[index++] = items[i];
+            }
+        }
+
+        return kept;
     }
 
     public static MonitorAdditionalInfo GetMonitorAdditionalInfo(LUID adapterId, uint targetId)
@@ -219,13 +250,15 @@ public partial class DisplayConfig
         };
     }
 
+    private static readonly int TargetDeviceNameSize = Marshal.SizeOf<DISPLAYCONFIG_TARGET_DEVICE_NAME>();
+
     private static DISPLAYCONFIG_TARGET_DEVICE_NAME GetTargetDeviceName(LUID adapterId, uint targetId)
     {
         DISPLAYCONFIG_TARGET_DEVICE_NAME name = new()
         {
             header =
             {
-                size = (uint)Marshal.SizeOf<DISPLAYCONFIG_TARGET_DEVICE_NAME>(),
+                size = (uint)TargetDeviceNameSize,
                 adapterId = adapterId,
                 id = targetId,
                 type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME

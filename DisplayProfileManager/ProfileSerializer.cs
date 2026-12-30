@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Text;
+using System.Text.Json;
 
 namespace DisplayProfileManager;
 
@@ -11,95 +12,192 @@ internal static class ProfileSerializer
         DisplayConfig.MonitorAdditionalInfo[] Monitors,
         string? AudioDevice);
 
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+    private static readonly JsonWriterOptions WriterOptions = new() { Indented = true };
 
-    public static string Write(Profile profile) => JsonSerializer.Serialize(new
+    [ThreadStatic] private static MemoryStream? ScratchBuffer;
+
+    public static string Write(Profile profile)
     {
-        pathInfoArray = profile.Paths.Select(WritePath).ToList(),
-        modeInfoArray = profile.Modes.Select(WriteMode).ToList(),
-        additionalInfo = profile.Monitors,
-        defaultAudioDevice = profile.AudioDevice
-    }, Options);
+        MemoryStream buffer = ScratchBuffer ??= new MemoryStream();
+        buffer.SetLength(0);
 
-    private static object WritePath(DisplayConfig.DISPLAYCONFIG_PATH_INFO path)
-    {
-        var source = path.sourceInfo;
-        var target = path.targetInfo;
+        using Utf8JsonWriter writer = new(buffer, WriterOptions);
 
-        return new
+        writer.WriteStartObject();
+
+        writer.WriteStartArray("pathInfoArray");
+        foreach (DisplayConfig.DISPLAYCONFIG_PATH_INFO path in profile.Paths)
         {
-            sourceInfo = new
-            {
-                adapterId = WriteLuid(source.adapterId),
-                source.id,
-                source.modeInfoIdx,
-                statusFlags = source.statusFlags.ToString()
-            },
-            targetInfo = new
-            {
-                adapterId = WriteLuid(target.adapterId),
-                target.id,
-                target.modeInfoIdx,
-                outputTechnology = target.outputTechnology.ToString(),
-                rotation = target.rotation.ToString(),
-                scaling = target.scaling.ToString(),
-                refreshRate = WriteRational(target.refreshRate),
-                scanLineOrdering = target.scanLineOrdering.ToString(),
-                target.targetAvailable,
-                statusFlags = target.statusFlags.ToString()
-            },
-            path.flags
-        };
+            WritePath(writer, path);
+        }
+        writer.WriteEndArray();
+
+        writer.WriteStartArray("modeInfoArray");
+        foreach (DisplayConfig.DISPLAYCONFIG_MODE_INFO mode in profile.Modes)
+        {
+            WriteMode(writer, mode);
+        }
+        writer.WriteEndArray();
+
+        writer.WriteStartArray("additionalInfo");
+        foreach (DisplayConfig.MonitorAdditionalInfo info in profile.Monitors)
+        {
+            WriteMonitor(writer, info);
+        }
+        writer.WriteEndArray();
+
+        if (profile.AudioDevice == null)
+        {
+            writer.WriteNull("defaultAudioDevice");
+        }
+        else
+        {
+            writer.WriteString("defaultAudioDevice", profile.AudioDevice);
+        }
+
+        writer.WriteEndObject();
+        writer.Flush();
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
     }
 
-    private static object WriteMode(DisplayConfig.DISPLAYCONFIG_MODE_INFO mode) => new
+    private static void WritePath(Utf8JsonWriter writer, DisplayConfig.DISPLAYCONFIG_PATH_INFO path)
     {
-        mode.id,
-        adapterId = WriteLuid(mode.adapterId),
-        infoType = mode.infoType.ToString(),
-        mode = mode.infoType == DisplayConfig.DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET
-            ? WriteTargetMode(mode.targetMode.targetVideoSignalInfo)
-            : WriteSourceMode(mode.sourceMode)
-    };
+        DisplayConfig.DISPLAYCONFIG_PATH_SOURCE_INFO source = path.sourceInfo;
+        DisplayConfig.DISPLAYCONFIG_PATH_TARGET_INFO target = path.targetInfo;
 
-    private static object WriteTargetMode(DisplayConfig.DISPLAYCONFIG_VIDEO_SIGNAL_INFO signal) => new
+        writer.WriteStartObject();
+
+        writer.WriteStartObject("sourceInfo");
+        WriteLuid(writer, "adapterId", source.adapterId);
+        writer.WriteNumber("id", source.id);
+        writer.WriteNumber("modeInfoIdx", source.modeInfoIdx);
+        writer.WriteString("statusFlags", source.statusFlags.ToString());
+        writer.WriteEndObject();
+
+        writer.WriteStartObject("targetInfo");
+        WriteLuid(writer, "adapterId", target.adapterId);
+        writer.WriteNumber("id", target.id);
+        writer.WriteNumber("modeInfoIdx", target.modeInfoIdx);
+        writer.WriteString("outputTechnology", target.outputTechnology.ToString());
+        writer.WriteString("rotation", target.rotation.ToString());
+        writer.WriteString("scaling", target.scaling.ToString());
+        writer.WriteStartObject("refreshRate");
+        writer.WriteNumber("numerator", target.refreshRate.Numerator);
+        writer.WriteNumber("denominator", target.refreshRate.Denominator);
+        writer.WriteEndObject();
+        writer.WriteString("scanLineOrdering", target.scanLineOrdering.ToString());
+        writer.WriteBoolean("targetAvailable", target.targetAvailable);
+        writer.WriteString("statusFlags", target.statusFlags.ToString());
+        writer.WriteEndObject();
+
+        writer.WriteNumber("flags", path.flags);
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteMode(Utf8JsonWriter writer, DisplayConfig.DISPLAYCONFIG_MODE_INFO mode)
     {
-        targetVideoSignalInfo = new
+        writer.WriteStartObject();
+
+        writer.WriteNumber("id", mode.id);
+        WriteLuid(writer, "adapterId", mode.adapterId);
+        writer.WriteString("infoType", mode.infoType.ToString());
+
+        writer.WriteStartObject("mode");
+        if (mode.infoType == DisplayConfig.DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET)
         {
-            signal.pixelRate,
-            hSyncFreq = WriteRational(signal.hSyncFreq),
-            vSyncFreq = WriteRational(signal.vSyncFreq),
-            activeSize = WriteRegion(signal.activeSize),
-            totalSize = WriteRegion(signal.totalSize),
-            videoStandard = signal.videoStandard.ToString(),
-            scanLineOrdering = signal.scanLineOrdering.ToString()
+            WriteTargetMode(writer, mode.targetMode.targetVideoSignalInfo);
         }
-    };
-
-    private static object WriteSourceMode(DisplayConfig.DISPLAYCONFIG_SOURCE_MODE source) => new
-    {
-        sourceMode = new
+        else
         {
-            source.width,
-            source.height,
-            pixelFormat = source.pixelFormat.ToString(),
-            position = new { source.position.x, source.position.y }
+            WriteSourceMode(writer, mode.sourceMode);
         }
-    };
+        writer.WriteEndObject();
 
-    private static object WriteLuid(DisplayConfig.LUID luid) => new { luid.LowPart, luid.HighPart };
+        writer.WriteEndObject();
+    }
 
-    private static object WriteRational(DisplayConfig.DISPLAYCONFIG_RATIONAL value) =>
-        new { numerator = value.Numerator, denominator = value.Denominator };
+    private static void WriteTargetMode(Utf8JsonWriter writer, DisplayConfig.DISPLAYCONFIG_VIDEO_SIGNAL_INFO signal)
+    {
+        writer.WriteStartObject("targetVideoSignalInfo");
 
-    private static object WriteRegion(DisplayConfig.DISPLAYCONFIG_2DREGION region) => new { region.cx, region.cy };
+        writer.WriteNumber("pixelRate", signal.pixelRate);
+        writer.WriteStartObject("hSyncFreq");
+        writer.WriteNumber("numerator", signal.hSyncFreq.Numerator);
+        writer.WriteNumber("denominator", signal.hSyncFreq.Denominator);
+        writer.WriteEndObject();
+        writer.WriteStartObject("vSyncFreq");
+        writer.WriteNumber("numerator", signal.vSyncFreq.Numerator);
+        writer.WriteNumber("denominator", signal.vSyncFreq.Denominator);
+        writer.WriteEndObject();
+        WriteRegion(writer, "activeSize", signal.activeSize);
+        WriteRegion(writer, "totalSize", signal.totalSize);
+        writer.WriteString("videoStandard", signal.videoStandard.ToString());
+        writer.WriteString("scanLineOrdering", signal.scanLineOrdering.ToString());
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteSourceMode(Utf8JsonWriter writer, DisplayConfig.DISPLAYCONFIG_SOURCE_MODE source)
+    {
+        writer.WriteStartObject("sourceMode");
+
+        writer.WriteNumber("width", source.width);
+        writer.WriteNumber("height", source.height);
+        writer.WriteString("pixelFormat", source.pixelFormat.ToString());
+        writer.WriteStartObject("position");
+        writer.WriteNumber("x", source.position.x);
+        writer.WriteNumber("y", source.position.y);
+        writer.WriteEndObject();
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteMonitor(Utf8JsonWriter writer, DisplayConfig.MonitorAdditionalInfo info)
+    {
+        writer.WriteStartObject();
+
+        writer.WriteNumber("manufactureId", (int)info.manufactureId);
+        writer.WriteNumber("productCodeId", (int)info.productCodeId);
+        writer.WriteBoolean("valid", info.valid);
+        writer.WriteString("monitorDevicePath", info.monitorDevicePath ?? string.Empty);
+        writer.WriteString("monitorFriendlyDevice", info.monitorFriendlyDevice ?? string.Empty);
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteLuid(Utf8JsonWriter writer, string name, DisplayConfig.LUID luid)
+    {
+        writer.WriteStartObject(name);
+        writer.WriteNumber("LowPart", luid.LowPart);
+        writer.WriteNumber("HighPart", luid.HighPart);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteRegion(Utf8JsonWriter writer, string name, DisplayConfig.DISPLAYCONFIG_2DREGION region)
+    {
+        writer.WriteStartObject(name);
+        writer.WriteNumber("cx", region.cx);
+        writer.WriteNumber("cy", region.cy);
+        writer.WriteEndObject();
+    }
 
     /// <summary>Throws if the text is not a complete profile.</summary>
     public static Profile Read(Stream json)
     {
         using JsonDocument document = JsonDocument.Parse(json);
-        JsonElement root = document.RootElement;
+        return ReadDocument(document.RootElement);
+    }
 
+    public static Profile ReadBytes(byte[] json)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        return ReadDocument(document.RootElement);
+    }
+
+    private static Profile ReadDocument(JsonElement root)
+    {
         string? audioDevice = root.GetProperty("defaultAudioDevice").GetString();
 
         return new Profile(
@@ -109,8 +207,19 @@ internal static class ProfileSerializer
             audioDevice);
     }
 
-    private static T[] ReadArray<T>(JsonElement root, string name, Func<JsonElement, T> read) =>
-        root.GetProperty(name).EnumerateArray().Select(read).ToArray();
+    private static T[] ReadArray<T>(JsonElement root, string name, Func<JsonElement, T> read)
+    {
+        JsonElement array = root.GetProperty(name);
+
+        T[] items = new T[array.GetArrayLength()];
+        int index = 0;
+        foreach (JsonElement element in array.EnumerateArray())
+        {
+            items[index++] = read(element);
+        }
+
+        return items;
+    }
 
     private static DisplayConfig.DISPLAYCONFIG_PATH_INFO ReadPath(JsonElement path)
     {
@@ -188,7 +297,6 @@ internal static class ProfileSerializer
         return mode;
     }
 
-    // The names stay Base64 encoded here, as before. See the note on RemapByMonitorName.
     private static DisplayConfig.MonitorAdditionalInfo ReadMonitor(JsonElement info) => new()
     {
         manufactureId = info.GetProperty("manufactureId").GetUInt16(),
@@ -221,8 +329,44 @@ internal static class ProfileSerializer
     private static TEnum ReadEnum<TEnum>(JsonElement parent, string name) where TEnum : struct, Enum
     {
         JsonElement element = parent.GetProperty(name);
-        return element.ValueKind == JsonValueKind.Number
-            ? (TEnum)Enum.ToObject(typeof(TEnum), element.GetInt64())
-            : Enum.Parse<TEnum>(element.GetString()!, ignoreCase: true);
+
+        if (element.ValueKind == JsonValueKind.Number)
+        {
+            return (TEnum)Enum.ToObject(typeof(TEnum), element.GetInt64());
+        }
+
+        return EnumNames<TEnum>.Lookup(element.GetString()!);
+    }
+
+    private static class EnumNames<TEnum> where TEnum : struct, Enum
+    {
+        private static readonly Dictionary<string, TEnum> Index = Build();
+
+        internal static TEnum Lookup(string text)
+        {
+            TEnum value;
+            if (Index.TryGetValue(text, out value))
+            {
+                return value;
+            }
+
+            return Enum.Parse<TEnum>(text, ignoreCase: true);
+        }
+
+        private static Dictionary<string, TEnum> Build()
+        {
+            Dictionary<string, TEnum> index = new(StringComparer.OrdinalIgnoreCase);
+
+            foreach (object boxed in Enum.GetNames(typeof(TEnum)))
+            {
+                string member = (string)boxed;
+                if (!index.TryAdd(member, Enum.Parse<TEnum>(member, false)))
+                {
+                    return new Dictionary<string, TEnum>(StringComparer.OrdinalIgnoreCase);
+                }
+            }
+
+            return index;
+        }
     }
 }

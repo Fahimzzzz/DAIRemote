@@ -9,47 +9,67 @@ internal static class AdapterRemapper
         DisplayConfig.DISPLAYCONFIG_MODE_INFO[] modes,
         DisplayConfig.DISPLAYCONFIG_PATH_INFO[] currentPaths)
     {
+        // Index of the current paths keyed by source id + target id. TryAdd keeps the
+        // first match
+        Dictionary<ulong, int> currentByPair = new(currentPaths.Length);
+        for (int c = 0; c < currentPaths.Length; c++)
+        {
+            currentByPair.TryAdd(PathKey(ref currentPaths[c]), c);
+        }
+
         for (int p = 0; p < paths.Length; p++)
         {
-            for (int c = 0; c < currentPaths.Length; c++)
+            if (!currentByPair.TryGetValue(PathKey(ref paths[p]), out int c))
             {
-                if (paths[p].sourceInfo.id == currentPaths[c].sourceInfo.id &&
-                    paths[p].targetInfo.id == currentPaths[c].targetInfo.id)
-                {
-                    paths[p].sourceInfo.adapterId.LowPart = currentPaths[c].sourceInfo.adapterId.LowPart;
-                    paths[p].targetInfo.adapterId.LowPart = currentPaths[c].targetInfo.adapterId.LowPart;
-                    break;
-                }
+                continue;
             }
+
+            paths[p].sourceInfo.adapterId.LowPart = currentPaths[c].sourceInfo.adapterId.LowPart;
+            paths[p].targetInfo.adapterId.LowPart = currentPaths[c].targetInfo.adapterId.LowPart;
+        }
+
+        // Index of the saved paths by target id, first-wins.
+        Dictionary<uint, int> pathByTargetId = new(paths.Length);
+        for (int p = 0; p < paths.Length; p++)
+        {
+            pathByTargetId.TryAdd(paths[p].targetInfo.id, p);
         }
 
         // Carry the new IDs over to each target mode and its source mode.
         for (int t = 0; t < modes.Length; t++)
         {
-            for (int p = 0; p < paths.Length; p++)
+            if (modes[t].infoType != DisplayConfig.DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET)
             {
-                if (modes[t].id != paths[p].targetInfo.id ||
-                    modes[t].infoType != DisplayConfig.DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET)
-                {
-                    continue;
-                }
-
-                for (int s = 0; s < modes.Length; s++)
-                {
-                    if (modes[s].id == paths[p].sourceInfo.id &&
-                        modes[s].adapterId.LowPart == modes[t].adapterId.LowPart &&
-                        modes[s].infoType == DisplayConfig.DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
-                    {
-                        modes[s].adapterId.LowPart = paths[p].sourceInfo.adapterId.LowPart;
-                        break;
-                    }
-                }
-
-                modes[t].adapterId.LowPart = paths[p].targetInfo.adapterId.LowPart;
-                break;
+                continue;
             }
+
+            if (!pathByTargetId.TryGetValue(modes[t].id, out int p))
+            {
+                continue;
+            }
+
+            uint sourceId = paths[p].sourceInfo.id;
+            // Read live: an earlier pass may already have replaced this mode's adapter.
+            uint targetLowPart = modes[t].adapterId.LowPart;
+
+            for (int s = 0; s < modes.Length; s++)
+            {
+                if (modes[s].infoType == DisplayConfig.DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE &&
+                    modes[s].id == sourceId &&
+                    modes[s].adapterId.LowPart == targetLowPart)
+                {
+                    modes[s].adapterId.LowPart = paths[p].sourceInfo.adapterId.LowPart;
+                    break;
+                }
+            }
+
+            modes[t].adapterId.LowPart = paths[p].targetInfo.adapterId.LowPart;
         }
     }
+
+    // Keyed by reference instead of copying it.
+    private static ulong PathKey(ref DisplayConfig.DISPLAYCONFIG_PATH_INFO path) =>
+        (ulong)path.sourceInfo.id << 32 | path.targetInfo.id;
 
     /// <summary>Fallback that matches monitors by friendly name.</summary>
     /// <remarks>
